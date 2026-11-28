@@ -121,6 +121,7 @@ static const DemoItem kDemo[] = {
     {'p', "paus (timglas, en minut)",      LED_INTERMISSION, false, 0, 0},
     {'o', "övertid (dragkamp)",            LED_OVERTIME,     false, 0, 0},
     {'c', "slutsignal, vinst (segerdans)", LED_DANCE,        false, 0, 0},
+    {'n', "matchdag, ljusshow (hela dagen på 90 s)", LED_COUNTDOWN, false, 0, 0},
     {'a', "intåg, grönt och gult som byter", LED_WALKON_BLOCKS, false, 0, 0},
     {'m', "intåg, grön linje från mitten", LED_WALKON_LINE,  false, 0, 0},
 };
@@ -207,6 +208,13 @@ static void demoLoop() {
         MatchMood mm;
         mm.pressure = (int8_t)(sinf(millis() / 4000.0f) * 80);
         Leds::setMood(mm);
+    }
+
+    // Nedräkningen: hela matchdagen, från COUNTDOWN_S före till intåget, på
+    // COUNTDOWN_DEMO_MS. Börjar om när den nått intåget.
+    if (m == LED_COUNTDOWN) {
+        const float f = ((millis() - gDemoTick) % COUNTDOWN_DEMO_MS) / (float)COUNTDOWN_DEMO_MS;
+        Leds::setCountdown((int32_t)(COUNTDOWN_S - f * (COUNTDOWN_S - WALKON_START_S)));
     }
 
     if ((m == LED_WORKING || m == LED_UPDATING) && millis() - gDemoTick > 400) {
@@ -790,6 +798,32 @@ static bool walkonMode(const LiveInfo &li, LedMode &out) {
     return true;
 }
 
+// ── Nedräkningen ────────────────────────────────────────────────────────────
+// Ljusshowen på matchdagen, från COUNTDOWN_S före planerad start fram till
+// intåget. Se COUNTDOWN_S i config.h. Sekunder kvar i `left`.
+//
+// Inne i matchfönstret gäller samma vakt som för intåget: går matchklockan
+// redan är matchen igång, oavsett vad tidtabellen säger. Utanför fönstret är
+// strömmens matchläge förra matchens och säger ingenting.
+static bool pushActive();
+
+static bool countdownActive(int32_t &left) {
+    if (!settings.countdown || !gNext.valid || !gTimeSynced || pushActive()) return false;
+    left = (int32_t)(gNext.startUtc - time(nullptr));
+    if (left <= WALKON_START_S || left > COUNTDOWN_S) return false;
+    if (gInLiveWindow) {
+        const LiveInfo &li = Shl::liveInfo();
+        if (li.hasClock && li.elapsedS > 0) return false;
+    }
+    return true;
+}
+
+static String countdownText(int32_t left) {
+    const int32_t h = left / 3600, m = left % 3600 / 60;
+    return "Matchdag — " + (h ? String(h) + " h " + String(m) + " min" : String(m) + " min") +
+           " kvar till nedsläpp";
+}
+
 // Vilket läge listen ska stå i under matchfönstret, och stämningen till det.
 static LedMode serviceMood() {
     drainShownScore();
@@ -891,6 +925,7 @@ static const char *moodStateText(LedMode m) {
         case LED_STANDBY:      return "Matchen slut";
         case LED_WALKON_BLOCKS:
         case LED_WALKON_LINE:  return "Intåg";
+        case LED_COUNTDOWN:    return "Matchdag — nedräkning";
         default:               return "Match pågår";
     }
 }
@@ -1521,16 +1556,32 @@ void loop() {
                     // Vanlig push styr bara ställningen; en uppspelning bär
                     // matchläget också och får hela matchljuset.
                     LedMode m = pushActive() && !gPushReplay ? LED_LIVE : serviceMood();
+                    // Före nedsläpp: nedräkningen fram till intåget. Bara i
+                    // stället för matchglöden — paus och övertid betyder att
+                    // matchen redan går.
+                    int32_t left = 0;
+                    const bool countdown = m == LED_LIVE && countdownActive(left);
+                    if (countdown) {
+                        m = LED_COUNTDOWN;
+                        Leds::setCountdown(left);
+                    }
                     // Intåget hör till riktiga matcher, inte till en uppspelning
                     // eller mockserverns push.
                     if (!pushActive()) walkonMode(Shl::liveInfo(), m);
                     Leds::setModeIfIdle(m);
-                    status.state = moodStateText(m);
+                    status.state = m == LED_COUNTDOWN ? countdownText(left) : String(moodStateText(m));
                     if (m == LED_LIVE && gMoodI >= MOOD_THRESHOLD)
                         status.state += " · slutspurt " + String((int)(gMoodI * 100)) + " %";
                 } else {
-                    Leds::setModeIfIdle(LED_STANDBY);
-                    status.state = "Standby";
+                    int32_t left = 0;
+                    if (countdownActive(left)) {
+                        Leds::setCountdown(left);
+                        Leds::setModeIfIdle(LED_COUNTDOWN);
+                        status.state = countdownText(left);
+                    } else {
+                        Leds::setModeIfIdle(LED_STANDBY);
+                        status.state = "Standby";
+                    }
                 }
             }
 

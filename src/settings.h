@@ -36,6 +36,10 @@ struct Settings {
     uint8_t idleSet;          // bitar ur IdleFx
     uint8_t idleDwellMin;     // minuter per effekt i växlingen
 
+    // Ljusshowen som räknar ner på matchdagen, se COUNTDOWN_S i config.h.
+    // På från start; av betyder vanligt ljus fram till intåget.
+    bool    countdown;
+
     // Backoff: räknare för en version som inte går att installera.
     String  otaBadVersion;
     uint8_t otaBadCount;

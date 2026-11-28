@@ -374,6 +374,24 @@
 #define WALKON_LINE_FADE_MS 500
 #define WALKON_LINE_GAP_MS  400
 
+// Nedräkningen på matchdagen — ljusshowen. Från COUNTDOWN_S före planerad
+// start fram till intåget: läktaren fylls från spetsen upp längs båda
+// kanterna, så det som är tänt är tiden som gått och det mörka tiden kvar. På
+// 30 dioder är det 24 minuter per diod och sida. Ovanpå sveper strålkastare,
+// en till att börja med och upp till COUNTDOWN_BEAMS, allt fortare. Sista
+// kvarten blixtrar hela listen i takt, allt tätare. Går att slå av på
+// statussidan. Intensiteten följer en kurva i tre raka steg: 0 vid
+// COUNTDOWN_S, 45 % en timme före, 75 % en kvart före och full vid intåget.
+#define COUNTDOWN_S         (6L * 60 * 60)
+#define COUNTDOWN_BEAMS     5
+#define COUNTDOWN_SWEEP_MIN 0.05f        // svep per sekund, lugnast
+#define COUNTDOWN_SWEEP_MAX 0.45f        // och fortast, vid intåget
+#define COUNTDOWN_FLASH_S   900          // blixtarna börjar en kvart före
+#define COUNTDOWN_FLASH_BPM_MIN 30
+#define COUNTDOWN_FLASH_BPM_MAX 150
+// I demoläget spelas hela dagen upp på så här lång tid, om och om igen.
+#define COUNTDOWN_DEMO_MS   90000UL
+
 // Demoläget (seriemonitorn och /ljus) släpper av sig självt efter så här lång
 // tid utan ny tangent. Medan det står på hämtar lampan ingen matchdata.
 #define DEMO_TIMEOUT_MS     (10UL * 60 * 1000)

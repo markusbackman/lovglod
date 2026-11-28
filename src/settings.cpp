@@ -24,6 +24,7 @@ void Settings::load() {
     idleCycle       = prefs.getBool("idlecyc", false);
     idleSet         = prefs.getUChar("idleset", IDLE_SET_ALL);
     idleDwellMin    = prefs.getUChar("idledwell", IDLE_DWELL_DEFAULT_MIN);
+    countdown       = prefs.getBool("cntdown", true);
     victoryUntil    = prefs.getULong("victuntil", 0);
     victoryGame     = prefs.getULong("victgame", 0);
     ledStrip        = (LedStrip)prefs.getUChar("ledstrip", LED_STRIP_UNSET);
@@ -89,6 +90,7 @@ void Settings::save() {
     prefs.putBool("idlecyc", idleCycle);
     prefs.putUChar("idleset", idleSet);
     prefs.putUChar("idledwell", idleDwellMin);
+    prefs.putBool("cntdown", countdown);
     prefs.putULong("victuntil", victoryUntil);
     prefs.putULong("victgame", victoryGame);
     prefs.putUChar("ledstrip", ledStrip);
