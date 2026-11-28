@@ -166,6 +166,21 @@ uppdatering nu*, en teknisk statustabell (WiFi-signal, minne, upptid,
 omstarter, firmware) och länken till *Felsökning*. Sparar man därinne öppnas
 sidan utfälld igen (`/?avancerat=1`).
 
+### Nattlig omstart
+
+Lampan startar om sig själv en gång per natt, någon gång mellan 00:00 och
+05:00. Varje lampa har sin egen tid, räknad ur MAC-adressen, så att alla
+lampor inte startar om och hämtar spelschemat från SHL samtidigt. En och samma
+lampa startar om vid samma tid varje natt. Tiden står som *Nattlig omstart* i
+statustabellen under **Avancerat**, och efteråt står *nattlig omstart* som
+senaste omstart.
+
+Omstarten syns inte: listen visar inte uppstartsflödet, och är den släckt
+förblir den släckt. Den görs aldrig under en match eller medan en ny firmware
+är på prov, och inte heller om lampan varit igång kortare än fem timmar. Hindras
+den görs den när hindret är borta, men aldrig efter 05:00. Upptiden blir
+därför sällan längre än ett dygn.
+
 ### Driftstatistik
 
 Lampan skickar en liten hälsorapport till den som byggt den, fem minuter efter

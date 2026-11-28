@@ -557,6 +557,7 @@ void handleStatus() {
     row("LED-taskens stack", String(Leds::stackFree()) + " B kvar som minst");
     row("Upptid",           String(millis() / 60000) + " min");
     row("Senaste omstart",  status.resetReason, status.resetAbnormal);
+    row("Nattlig omstart",  "varje natt " + status.nightlyAt);
     row("Omstarter",        String(settings.abnormalBoots) +
                             " onormala sedan strömpåslag  (" +
                             String(settings.bootCount) + " starter totalt)",

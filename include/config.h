@@ -480,6 +480,19 @@
 // (ESP_ERR_OTA_ROLLBACK_INVALID_STATE).
 #define OTA_VALIDATE_DEADLINE_MS (10UL * 60 * 1000)
 
+// Nattlig omstart: en gång per natt, mellan 00:00 och 05:00 svensk tid. Varje
+// lampa får sin egen minut ur MAC-adressen, så att inte alla lampor startar
+// om och hämtar spelschemat från SHL i samma ögonblick. Samma lampa får samma
+// minut varje natt.
+//
+// Kräver att lampan gått minst NIGHTLY_MIN_UPTIME_MS. Spärren är lika lång som
+// hela fönstret, så den kan aldrig starta om två gånger samma natt, och en
+// lampa som nyss kopplats in får vara. Hindras omstarten (matchfönster,
+// firmware på prov) görs den när hindret är borta, men bara före 05:00.
+#define NIGHTLY_START_MIN      0                      // 00:00
+#define NIGHTLY_END_MIN        (5 * 60)               // 05:00, ingen omstart efter
+#define NIGHTLY_MIN_UPTIME_MS  (5UL * 60 * 60 * 1000)
+
 // Matchfönster: när enheten anses vara "på matchdag/live".
 #define LIVE_WINDOW_PRE_MS  (15UL * 60 * 1000)     // öppna 15 min före nedsläpp
 #define LIVE_WINDOW_POST_MS (4UL * 60 * 60 * 1000) // stäng 4 h efter start
