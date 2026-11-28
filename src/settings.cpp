@@ -72,6 +72,14 @@ void Settings::load() {
     if (legacy || newId) save();
 }
 
+String Settings::supportCode() const {
+    const uint64_t n = strtoull(lampId.c_str(), nullptr, 16) % 100000000ULL;
+    char buf[10];
+    snprintf(buf, sizeof(buf), "%04lu-%04lu", (unsigned long)(n / 10000),
+             (unsigned long)(n % 10000));
+    return buf;
+}
+
 void Settings::save() {
     prefs.begin(NS, /*readOnly=*/false);
     prefs.putString("ssid", wifiSsid);

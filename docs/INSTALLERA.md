@@ -166,6 +166,24 @@ uppdatering nu*, en teknisk statustabell (WiFi-signal, minne, upptid,
 omstarter, firmware) och länken till *Felsökning*. Sparar man därinne öppnas
 sidan utfälld igen (`/?avancerat=1`).
 
+### Lampans kod
+
+Varje lampa har en kod på åtta siffror, till exempel `4821-3907`. Den står i
+statustabellen överst på statussidan, och stort i rutan **Hjälp** längre ner.
+Koden är bara siffror så att den går att läsa upp i telefon, och den pekar ut
+lampan i driftstatistiken även om ingen gett lampan ett namn. Den räknas fram
+ur lampans slumpade ID och ändras aldrig, inte heller av "Glöm WiFi" eller en
+uppdatering.
+
+I rutan **Hjälp** finns också en länk till [Kom igång](https://markusbackman.github.io/lovglod/anvand.html)
+på webbplatsen, med felsökningen. Knappen **Mejla support** öppnar ett mejl med koden i ämnesraden och lampans
+namn, firmware, läge, senaste omstart, upptid och WiFi-signal ifyllda. SSID och
+IP-adress är inte med. Mottagaren sätts med `SUPPORT_MAIL_USER` och
+`SUPPORT_MAIL_HOST` i `include/config.h`, delen före och efter snabel-a:t. Den
+står aldrig hel: statussidan sätter ihop den i webbläsaren, så att den inte går
+att skrapa. Det är en plusadress (`+lovglod`), så att supportmejlen går att
+filtrera. Utan JavaScript öppnas mejlet utan mottagare.
+
 ### Nattlig omstart
 
 Lampan startar om sig själv en gång per natt, någon gång mellan 00:00 och

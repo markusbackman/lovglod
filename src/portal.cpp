@@ -115,6 +115,9 @@ td:first-child{width:40%;padding-right:12px;font-size:13px;font-weight:600;
 .ok{font-weight:700;color:var(--g7)}
 .note{margin:12px 0 0;font-size:14px;color:var(--mut)}
 .card>.note:first-child{margin-top:0}
+.card>p:first-child{margin-top:0}
+.code{margin:4px 0 14px;font:700 34px/1.1 var(--disp);letter-spacing:.06em;color:var(--g7);
+ font-variant-numeric:tabular-nums;user-select:all}
 .foot{margin:32px 0 0;text-align:center;font-size:14px;font-style:italic;color:var(--mut)}
 pre{margin:0 0 4px;white-space:pre-wrap;word-break:break-all;font:12px/1.45 ui-monospace,Menlo,monospace;
  background:var(--g9);color:#D8E3DD;padding:12px;max-height:260px;overflow:auto}
@@ -158,6 +161,25 @@ String htmlEscape(const String &s) {
         }
     }
     return o;
+}
+
+// För mailto-länkar: allt utom bokstäver, siffror och -._~ procentkodas, så
+// att radbrytningar och åäö kommer fram i mejlprogrammet.
+static String urlEncode(const String &s) {
+    static const char hex[] = "0123456789ABCDEF";
+    String out;
+    out.reserve(s.length() * 3);
+    for (size_t i = 0; i < s.length(); i++) {
+        const uint8_t c = (uint8_t)s[i];
+        if (isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~') {
+            out += (char)c;
+        } else {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+    }
+    return out;
 }
 
 // Sidhuvud: mörkgrön list med klubbmärket, grön hero med rubrik, sedan <main>.
@@ -412,6 +434,7 @@ void handleStatus() {
     };
 
     row("Läge",             status.state, true);
+    row("Lampans kod",      settings.supportCode());
     if (status.demo.length())
         row("Demoläge",     status.demo + "  — avsluta på /ljus", true);
     {
@@ -528,6 +551,46 @@ void handleStatus() {
            "<form method=POST action=/forget onsubmit=\"return confirm('Glöm WiFi och starta setup-portalen?')\">"
            "<button class=ghost type=submit>Glöm WiFi</button></form>"
            "</div>");
+
+    // ---- Hjälp -------------------------------------------------------------
+    // Koden är det som pekar ut lampan i driftstatistiken. Den ska gå att läsa
+    // upp i telefon, och mejlet fyller i den själv tillsammans med det som
+    // brukar behövas för att felsöka — men inte SSID eller IP-adress.
+    {
+        const String code = settings.supportCode();
+        String body = "Hej!\n\n(Beskriv vad som händer här.)\n\n---\n"
+                      "Lampans kod: " + code + "\n";
+        if (settings.lampName.length()) body += "Namn: " + settings.lampName + "\n";
+        body += "Firmware: v" FW_VERSION "\n"
+                "Läge: " + status.state + "\n"
+                "Senaste omstart: " + status.resetReason + "\n"
+                "Upptid: " + String(millis() / 60000) + " min\n"
+                "Signal: " + String(WiFi.RSSI()) + " dBm\n";
+        // Adressen går baklänges i två delar och sätts ihop av skriptet nedan,
+        // se SUPPORT_MAIL_USER i config.h. Utan JavaScript öppnas mejlet utan
+        // mottagare, men med koden och statusen ifyllda.
+        const auto rev = [](String s) {
+            for (size_t i = 0, j = s.length(); i + 1 < j; i++, j--) {
+                const char c = s[i]; s.setCharAt(i, s[j - 1]); s.setCharAt(j - 1, c);
+            }
+            return s;
+        };
+        const String q = "?subject=" + urlEncode("LövGlöd " + code) + "&body=" + urlEncode(body);
+        p += "<h2>Hjälp</h2><div class=card><p>Behöver du hjälp med lampan? Uppge "
+             "lampans kod, så vet vi vilken lampa det gäller.</p>"
+             "<p class=code>" + code + "</p>"
+             "<a class='btn ghost' href='" GUIDE_URL "' target=_blank rel=noopener>"
+             "Kom igång och felsökning</a>"
+             "<a class='btn ghost' id=mail href='mailto:" + q + "' data-u='" +
+             htmlEscape(rev(SUPPORT_MAIL_USER)) + "' data-h='" + htmlEscape(rev(SUPPORT_MAIL_HOST)) +
+             "'>Mejla support</a><p class=note id=mailto></p></div>"
+             "<script>(function(){var a=document.getElementById('mail'),"
+             "r=function(s){return s.split('').reverse().join('')},"
+             "u=r(a.dataset.u||''),h=r(a.dataset.h||'');if(!u||!h)return;"
+             "var m=u+String.fromCharCode(64)+h;"
+             "a.href='mailto:'+m+a.getAttribute('href').slice(7);"
+             "document.getElementById('mailto').textContent='Eller mejla '+m}())</script>";
+    }
 
     // ---- Avancerat ---------------------------------------------------------
     p += adv ? F("<details class=adv open>") : F("<details class=adv>");

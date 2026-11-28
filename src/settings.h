@@ -81,6 +81,11 @@ struct Settings {
     String  lampId;           // 16 hex-tecken
     String  lampName;         // valfritt smeknamn, t.ex. "Mamma"
 
+    // Lampans kod för support, "4821-3907": lampId som tal, modulo 10^8.
+    // Bara siffror, så att den går att läsa upp i telefon. Räknas fram ur
+    // lampId och sparas inte; driftstatistikens sida räknar fram samma kod.
+    String  supportCode() const;
+
     uint32_t bootCount;       // alla starter, sedan lampan först flashades
     uint32_t abnormalBoots;   // onormala omstarter sedan senaste strömpåslag
 

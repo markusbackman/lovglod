@@ -12,6 +12,21 @@
 #endif
 #define DEVICE_HOSTNAME "lovglod"
 
+// Mottagare för "Mejla support" på statussidan, i två delar: det före och det
+// efter snabel-a:t. Adressen står aldrig hel, varken här, i binären eller på
+// sidan — statussidan skickar delarna baklänges och sätter ihop dem i
+// webbläsaren, så att ingen skrapa hittar den som text. "+lovglod" är Gmails
+// plusadressering: mejlet hamnar i samma inkorg men går att filtrera på
+// mottagaren. Tomma: mejlet öppnas utan mottagare.
+// Kom igång-sidan på webbplatsen: anslutning, statussidan, ljuset och
+// felsökning. Statussidan länkar dit från rutan Hjälp.
+#define GUIDE_URL "https://markusbackman.github.io/lovglod/anvand.html"
+
+#ifndef SUPPORT_MAIL_USER
+#define SUPPORT_MAIL_USER  "markus.b.backman+lovglod"
+#define SUPPORT_MAIL_HOST  "gmail.com"
+#endif
+
 // ─────────────────────────────────────────────────────────────
 //  LED-hårdvara
 // ─────────────────────────────────────────────────────────────

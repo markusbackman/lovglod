@@ -1415,6 +1415,7 @@ void setup() {
     settings.noteBoot(esp_reset_reason() == ESP_RST_POWERON, status.resetAbnormal);
     Serial.printf("[boot] start nr %lu, %lu onormala omstarter sedan strömpåslag\n",
                   (unsigned long)settings.bootCount, (unsigned long)settings.abnormalBoots);
+    Serial.printf("[boot] lampans kod: %s\n", settings.supportCode().c_str());
     Telemetry::event("boot");
     Telemetry::checkCrashedInSend();
     checkRollbackState();

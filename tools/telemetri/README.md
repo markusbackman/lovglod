@@ -36,6 +36,13 @@ En lampa räknas som **tyst** när den inte hörts av på 12 timmar, alltså tv�
 missade rapporter. **Titta** betyder onormala omstarter, brownout, krasch eller
 watchdog vid senaste starten, signal under −80 dBm eller under 30 kB minne.
 
+Ringer eller mejlar någon om sin lampa, uppger de **lampans kod**, åtta
+siffror som `4821-3907`, från statussidan. Sökrutan ovanför tabellen hittar
+lampan på koden, med eller utan bindestreck, och också på namn eller ID. Koden
+sparas inte: den är lampans ID som tal, modulo 10^8, och räknas fram både i
+lampan (`Settings::supportCode`) och på sidan (`supportCode`). Lampor utan
+namn heter "Lampa 4821-3907".
+
 Sidan ligger i `src/dashboard.html`. Så här provar du den lokalt:
 
 ```sh
