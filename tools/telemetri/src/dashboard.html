@@ -235,7 +235,9 @@ details td { padding: 2px 12px 2px 0; font-variant-numeric: tabular-nums; }
 
 <script>
 "use strict";
-const SILENT_S = 12 * 3600;              // lampan rapporterar var 6:e timme; två missade = tyst
+// Två missade rapporter = tyst. Utökad rapporterar var 6:e timme, grunden en gång per dygn.
+const SILENT_S = { 1: 48 * 3600, 2: 12 * 3600 };
+const silentAfter = (l) => SILENT_S[l.lvl] ?? SILENT_S[2];
 const WEAK_RSSI = -80;
 const LOW_HEAP = 30 * 1024;
 const BAD_RESETS = new Set(["brownout", "panic", "int_wdt", "task_wdt", "wdt"]);
@@ -246,9 +248,9 @@ const RESET_SV = {
 };
 const EVENT_SV = {
   boot: "Startade", ota_ok: "Ny firmware kvitterad", ota_fail: "Uppdatering misslyckades",
-  ota_rollback: "Firmware rullades tillbaka",
+  ota_rollback: "Firmware rullades tillbaka", support: "Skickade status till support",
 };
-const EVENT_KIND = { ota_ok: "good", ota_fail: "warn", ota_rollback: "crit", boot: "info" };
+const EVENT_KIND = { ota_ok: "good", ota_fail: "warn", ota_rollback: "crit", boot: "info", support: "info" };
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -302,7 +304,7 @@ function icon(kind) {
 const badge = (h) => el("span", { class: "st" }, icon(h.kind), h.label);
 
 function health(l) {
-  if (now() - l.last_seen > SILENT_S) return { kind: "crit", label: "Tyst", why: [`Inte hörd ${ago(l.last_seen)}`] };
+  if (now() - l.last_seen > silentAfter(l)) return { kind: "crit", label: "Tyst", why: [`Inte hörd ${ago(l.last_seen)}`] };
   const why = [];
   if (l.bad_boots > 0) why.push(`${l.bad_boots} onormala omstarter i följd`);
   if (BAD_RESETS.has(l.reset)) why.push(`Senaste omstart: ${RESET_SV[l.reset]}`);
@@ -361,9 +363,10 @@ function renderTiles() {
     el("div", { class: "tile" + (hero ? " hero" : "") }, el("div", { class: "k", text: k }),
        el("div", { class: "v", text: String(v) }), el("div", { class: "s", text: s }));
   $("tiles").replaceChildren(
-    tile("Lampor", lamps.length, "totalt i flottan", true),
+    tile("Lampor", lamps.length,
+         lamps.length ? `${lamps.filter((l) => l.lvl !== 1).length} med utökad statistik` : "totalt i flottan", true),
     tile("Hörda senaste dygnet", day, lamps.length ? `av ${lamps.length}` : "–"),
-    tile("Tysta", silent, "inte hörda på 12 h"),
+    tile("Tysta", silent, "två rapporter missade"),
     tile("Värda en titt", warn, "omstarter, signal eller minne"),
   );
 }
@@ -390,7 +393,8 @@ function renderLamps() {
       el("td", {}, badge(h), h.why.length ? el("div", { class: "why", text: h.why.join(" · ") }) : null),
       el("td", {}, el("div", { class: "name", text: lampName(l) }),
         el("div", { class: "id" }, el("span", { class: "code", text: supportCode(l.id) }), ` · ${l.id}`)),
-      el("td", {}, l.fw ?? "–", l.beta ? el("span", { class: "tag", text: "Beta" }) : null),
+      el("td", {}, l.fw ?? "–", l.beta ? el("span", { class: "tag", text: "Beta" }) : null,
+        l.lvl === 1 ? el("span", { class: "tag", text: "Grund", title: "Bara grundstatistik: version, omstarter, uppdateringar" }) : null),
       el("td", { text: ago(l.last_seen) }),
       el("td", { class: "num hide-sm", text: uptime(l.up) }),
       el("td", { class: "num hide-sm", text: l.rssi != null ? `${l.rssi} dBm` : "–" }),

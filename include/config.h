@@ -587,6 +587,7 @@
 // Worker:n kan svara med ett eget intervall, som då gäller tills nästa omstart.
 #define TELEMETRY_FIRST_MS    (5UL * 60 * 1000)
 #define TELEMETRY_INTERVAL_MS (6UL * 60 * 60 * 1000)
+#define TELEMETRY_BASIC_INTERVAL_MS (24UL * 60 * 60 * 1000)  // bara grunden
 #define TELEMETRY_RETRY_MS    (30UL * 60 * 1000)   // efter ett misslyckat försök
 #define TELEMETRY_MIN_S       (60UL * 60)          // golv för serverns intervall
 #define TELEMETRY_MAX_S       (48UL * 60 * 60)     // ...och tak

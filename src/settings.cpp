@@ -37,7 +37,8 @@ void Settings::load() {
     liveScoreAway   = prefs.getChar("livesa", -1);
     bootCount       = prefs.getULong("boots", 0);
     abnormalBoots   = prefs.getULong("badboots", 0);
-    telemetry       = prefs.getBool("tele", true);
+    telemetryBasic  = prefs.getBool("telebas", true);
+    telemetryExtended = prefs.getBool("tele", true);
     lampId          = prefs.getString("lampid", "");
     lampName        = prefs.getString("lampname", "");
 
@@ -103,7 +104,8 @@ void Settings::save() {
     prefs.putULong("victgame", victoryGame);
     prefs.putUChar("ledstrip", ledStrip);
     prefs.putUShort("ledcount", ledCount);
-    prefs.putBool("tele", telemetry);
+    prefs.putBool("telebas", telemetryBasic);
+    prefs.putBool("tele", telemetryExtended);
     prefs.putString("lampid", lampId);
     prefs.putString("lampname", lampName);
     prefs.end();

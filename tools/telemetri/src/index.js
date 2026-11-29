@@ -15,7 +15,8 @@ import logo from "./logo.svg";
 import icon from "./icon.svg";
 
 const MAX_BODY = 8 * 1024;
-const MIN_GAP_S = 5 * 60;          // en lampa rapporterar var 6:e timme; tätare än så är fel
+const MIN_GAP_S = 5 * 60;          // en lampa rapporterar var 6:e timme eller dygn; tätare än så är fel
+const SUPPORT_GAP_S = 60;          // ...utom när ägaren tryckt "Skicka till support"
 const MAX_EVENTS = 32;
 const ID_RE = /^[0-9a-f]{16}$/;
 
@@ -36,11 +37,13 @@ async function report(request, env) {
 
   let r;
   try { r = JSON.parse(raw); } catch { return json({ error: "inte json" }, 400); }
-  if (r?.v !== 1 || !ID_RE.test(r.id ?? "")) return json({ error: "okänt format" }, 400);
+  // v1: före nivåerna, alltid hela rapporten. v2: lvl 1 = grund, 2 = utökad.
+  if ((r?.v !== 1 && r?.v !== 2) || !ID_RE.test(r.id ?? "")) return json({ error: "okänt format" }, 400);
 
   const now = Math.floor(Date.now() / 1000);
   const lamp = await env.DB.prepare("SELECT last_seen FROM lamps WHERE id = ?").bind(r.id).first();
-  if (lamp && now - lamp.last_seen < MIN_GAP_S) return json({ error: "för tätt" }, 429);
+  const gap = r.support === true ? SUPPORT_GAP_S : MIN_GAP_S;
+  if (lamp && now - lamp.last_seen < gap) return json({ error: "för tätt" }, 429);
 
   const ins = await env.DB.prepare(
     `INSERT INTO reports (lamp_id, received_at, fw, beta, up, boots, bad_boots, reset,
@@ -64,7 +67,14 @@ async function report(request, env) {
         "INSERT INTO events (lamp_id, report_id, at, type, detail) VALUES (?, ?, ?, ?, ?)"
       ).bind(r.id, reportId, at, str(e.type, 24), str(e.detail, 120));
     });
+  if (r.support === true) {
+    stmts.push(env.DB.prepare(
+      "INSERT INTO events (lamp_id, report_id, at, type, detail) VALUES (?, ?, ?, 'support', NULL)"
+    ).bind(r.id, reportId, now));
+  }
 
+  // En grundrapport har inget namn, och då tas det gamla bort: den som gått
+  // ner från utökad ska inte ligga kvar med smeknamnet.
   stmts.push(
     env.DB.prepare(
       `INSERT INTO lamps (id, name, fw, first_seen, last_seen, last_report)
@@ -148,7 +158,8 @@ async function recentEvents(env) {
 async function lamps(env) {
   const { results } = await env.DB.prepare(
     `SELECT l.id, l.name, l.fw, l.first_seen, l.last_seen,
-            r.beta, r.up, r.boots, r.bad_boots, r.reset, r.heap, r.min_heap, r.rssi, r.shl_err, r.sse_re
+            r.beta, r.up, r.boots, r.bad_boots, r.reset, r.heap, r.min_heap, r.rssi, r.shl_err, r.sse_re,
+            COALESCE(json_extract(r.body, '$.lvl'), 2) AS lvl
        FROM lamps l LEFT JOIN reports r ON r.id = l.last_report
       ORDER BY l.last_seen DESC`
   ).all();

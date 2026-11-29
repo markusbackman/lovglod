@@ -73,11 +73,17 @@ struct Settings {
     int8_t   liveScoreHome;   // högsta ställning vi sett, -1 = ingen
     int8_t   liveScoreAway;
 
-    // Driftstatistik (telemetry.cpp). På från start, går att slå av i setup-
-    // portalen och på admin-sidan. lampId slumpas vid första starten och är
+    // Driftstatistik (telemetry.cpp), i två nivåer. Grunden — version, upptid,
+    // omstarter och uppdateringar, en gång per dygn — ingår i användarvillkoren
+    // och är på från start; den går bara att slå av under Avancerat. Den
+    // utökade rapporten var 6:e timme är förkryssad i setup-portalen och går
+    // att slå av där och på admin-sidan. NVS-nyckeln "tele" är densamma som
+    // förr, så en lampa som hade statistiken på får den utökade och en som
+    // slog av den får bara grunden. lampId slumpas vid första starten och är
     // det enda som identifierar lampan utåt — inte MAC, inte SSID. Det rörs
     // inte av "Glöm WiFi", så en lampa som byter nät är fortfarande samma lampa.
-    bool    telemetry;
+    bool    telemetryBasic;
+    bool    telemetryExtended;
     String  lampId;           // 16 hex-tecken
     String  lampName;         // valfritt smeknamn, t.ex. "Mamma"
 

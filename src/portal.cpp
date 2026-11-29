@@ -40,6 +40,7 @@ bool       gRunning    = false;
 bool       gRoutesRegistered = false;
 bool       gSubmitted  = false;
 bool       gRefresh    = false;
+bool       gSupportSent = false;      // "Skicka till support" just tryckt
 PushState  gPush;
 bool       gPushPending = false;
 char       gDemoKey    = 0;          // knapp på /ljus som väntar på loop()
@@ -375,9 +376,9 @@ void handleSetup() {
     if (Telemetry::available()) {
         p += F("<input type=hidden name=telef value=1><label class=check>"
                "<input type=checkbox name=tele value=1");
-        if (settings.telemetry) p += F(" checked");
-        p += F("><span>Skicka driftstatistik till den som byggt lampan — version, "
-               "omstarter och WiFi-signal. Inget om ditt nät eller hem.</span></label>");
+        if (settings.telemetryExtended) p += F(" checked");
+        p += F("><span>Skicka utökad driftstatistik till den som byggt lampan — "
+               "WiFi-signal, minne och inställningar. Inget om ditt nät eller hem.</span></label>");
     }
     p += F("<button type=submit>Spara och anslut</button></form>"
            "<p class=note>Lampan startar om och ansluter. Lyckas det inte dyker "
@@ -397,7 +398,7 @@ void handleSave() {
 
     settings.wifiSsid = server.arg("ssid");
     settings.wifiPass = server.arg("pass");
-    if (server.hasArg("telef")) settings.telemetry = server.hasArg("tele");
+    if (server.hasArg("telef")) settings.telemetryExtended = server.hasArg("tele");
     settings.save();
     gSubmitted = true;
 
@@ -583,13 +584,27 @@ void handleStatus() {
              "Kom igång och felsökning</a>"
              "<a class='btn ghost' id=mail href='mailto:" + q + "' data-u='" +
              htmlEscape(rev(SUPPORT_MAIL_USER)) + "' data-h='" + htmlEscape(rev(SUPPORT_MAIL_HOST)) +
-             "'>Mejla support</a><p class=note id=mailto></p></div>"
+             "'>Mejla support</a><p class=note id=mailto></p>";
+        // Ett ja till just den här rapporten, för den som ringer support och
+        // inte har den utökade statistiken på.
+        if (Telemetry::available()) {
+            p += gSupportSent
+                     ? F("<p class=note>Rapporten skickas nu. Uppge lampans kod, så "
+                         "hittar support den.</p>")
+                     : F("<form method=POST action=/telemetri><input type=hidden name=support value=1>"
+                         "<button class=ghost type=submit>Skicka lampans status till support</button>"
+                         "</form><p class=note>En hel hälsorapport, en gång: version, "
+                         "omstarter, WiFi-signal, minne och inställningar. Inget om ditt "
+                         "nät eller hem.</p>");
+        }
+        gSupportSent = false;              // kvittot visas en gång
+        p += F("</div>"
              "<script>(function(){var a=document.getElementById('mail'),"
              "r=function(s){return s.split('').reverse().join('')},"
              "u=r(a.dataset.u||''),h=r(a.dataset.h||'');if(!u||!h)return;"
              "var m=u+String.fromCharCode(64)+h;"
              "a.href='mailto:'+m+a.getAttribute('href').slice(7);"
-             "document.getElementById('mailto').textContent='Eller mejla '+m}())</script>";
+             "document.getElementById('mailto').textContent='Eller mejla '+m}())</script>");
     }
 
     // ---- Avancerat ---------------------------------------------------------
@@ -632,7 +647,8 @@ void handleStatus() {
     row("Uppdatering",      updateStatus());
     row("Kanal",            String(settings.otaBeta ? "Beta" : "Stabil"));
     if (Telemetry::available())
-        row("Driftstatistik", settings.telemetry ? "På" : "Av");
+        row("Driftstatistik", !settings.telemetryBasic   ? "Av"
+                              : settings.telemetryExtended ? "Utökad" : "Grund");
 
     p += F("</table></div>"
            "<h2>Fler inställningar</h2><div class=card><form method=POST action=/settings>"
@@ -650,8 +666,10 @@ void handleStatus() {
     if (Telemetry::available()) {
         p += F("<label>Driftstatistik — vad som skickas syns under Felsökning</label>"
                "<select name=tele>");
-        opt("1", settings.telemetry,  "På — skickar hälsorapport var 6:e timme");
-        opt("0", !settings.telemetry, "Av");
+        const bool b = settings.telemetryBasic, x = settings.telemetryExtended;
+        opt("2", b && x,  "Utökad — hela hälsorapporten var 6:e timme");
+        opt("1", b && !x, "Grund — version, omstarter och uppdateringar en gång per dygn");
+        opt("0", !b,      "Av — skickar ingenting");
         p += F("</select>");
     }
     p += F("<label>Felsökningsläge — ta emot matchläge på /push</label>"
@@ -736,7 +754,11 @@ void handleSettings() {
     if (server.hasArg("goaldly"))
         settings.goalDelayS =
             (uint8_t)constrain(server.arg("goaldly").toInt(), 0, GOAL_DELAY_MAX_S);
-    if (server.hasArg("tele")) settings.telemetry = server.arg("tele") == "1";
+    if (server.hasArg("tele")) {
+        const long lvl = server.arg("tele").toInt();
+        settings.telemetryBasic    = lvl >= 1;
+        settings.telemetryExtended = lvl >= 2;
+    }
     if (server.hasArg("lampname")) {
         String n = server.arg("lampname");
         n.trim();
@@ -762,8 +784,12 @@ void handleNetTest() {
 void handleTelemetrySend() {
     if (stationOnly()) return;
     // TLS-anropet tar en sekund eller mer — loopen skickar, sidan laddas om.
-    Telemetry::requestSend();
-    server.sendHeader("Location", "/debug");
+    // "Skicka till support" på statussidan skickar hela rapporten en gång,
+    // vad inställningen än säger; knappen på /debug följer inställningen.
+    const bool support = server.hasArg("support");
+    Telemetry::requestSend(support);
+    if (support) gSupportSent = true;
+    server.sendHeader("Location", support ? "/" : "/debug");
     server.send(303);
 }
 

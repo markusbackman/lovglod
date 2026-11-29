@@ -2,8 +2,10 @@
 #include <Arduino.h>
 
 // Driftstatistik. Lampan skickar en liten hälsorapport till en Cloudflare
-// Worker (tools/telemetri/) en stund efter uppkoppling och sedan var sjätte
-// timme, med de händelser som köats sedan förra gången.
+// Worker (tools/telemetri/) en stund efter uppkoppling och sedan regelbundet,
+// med de händelser som köats sedan förra gången. Två nivåer: grunden en gång
+// per dygn (version, upptid, omstarter, uppdateringar) och den utökade var
+// sjätte timme (allt), se build() och Settings::telemetryExtended.
 //
 // Tre regler styr allt här:
 //   · Aldrig under en match. Allt köas och går iväg efter slutsignalen.
@@ -24,7 +26,9 @@ void loop(bool inLiveWindow);
 void checkCrashedInSend();
 
 // Skicka en rapport i nästa varv, oavsett tid, match eller tidigare krasch.
-void requestSend();
+// full = hela rapporten, en gång, även om ägaren bara har grunden eller
+// statistiken avslagen — det är knappen "Skicka till support" på statussidan.
+void requestSend(bool full = false);
 
 // Stegen i senaste försöket med tider ("dns 12 ms, tcp 30 ms, ..."), och den
 // senaste kraschen i en rapport. Tomma om inget finns att visa.

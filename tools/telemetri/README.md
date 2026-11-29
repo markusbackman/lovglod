@@ -32,8 +32,8 @@ lampor som finns, vilka som tystnat eller är värda en titt, versionerna, de
 senaste händelserna, och för varje lampa kurvor över WiFi-signal och minne.
 Logga in med `ADMIN_TOKEN`. Inloggningen sparas i en cookie i 90 dagar.
 
-En lampa räknas som **tyst** när den inte hörts av på 12 timmar, alltså två
-missade rapporter. **Titta** betyder onormala omstarter, brownout, krasch eller
+En lampa räknas som **tyst** efter två missade rapporter: 12 timmar för en
+lampa med utökad statistik, 48 timmar för en med bara grunden. **Titta** betyder onormala omstarter, brownout, krasch eller
 watchdog vid senaste starten, signal under −80 dBm eller under 30 kB minne.
 
 Ringer eller mejlar någon om sin lampa, uppger de **lampans kod**, åtta
@@ -65,11 +65,25 @@ npx wrangler d1 execute lovglod-telemetri --remote --command \
   "SELECT name, fw, datetime(last_seen,'unixepoch') FROM lamps"
 ```
 
+## Nivåer
+
+| | Grund | Utökad |
+|---|---|---|
+| När | En gång per dygn | Var 6:e timme |
+| Fält | `id`, `fw`, `beta`, `t`, `up`, `boots`, `badBoots`, `reset`, `ota_*`-händelser | Allt nedan |
+| Av/på | På från start, ingår i användarvillkoren. Kan slås av under Avancerat | Förkryssad i setup-portalen, går att slå av där och under Avancerat |
+
+`lvl` i rapporten säger vilken det är (saknas i v1, som alltid var utökad).
+Knappen **Skicka lampans status till support** på statussidan skickar en hel
+rapport en gång, med `support: true`, oavsett nivå. Den får komma en minut
+efter förra rapporten och syns som händelsen `support`. En grundrapport har
+inget namn, och då tas lampans sparade namn bort.
+
 ## Rapporten
 
 ```json
 {
-  "v": 1, "id": "3fa1c09e7b2d4410", "name": "Mamma", "fw": "1.4.0", "beta": false,
+  "v": 2, "lvl": 2, "id": "3fa1c09e7b2d4410", "name": "Mamma", "fw": "1.4.0", "beta": false,
   "t": 1790619090, "up": 21600, "boots": 12, "badBoots": 0, "reset": "poweron",
   "heap": 121000, "minHeap": 84000, "rssi": -63, "strip": "WS2812B", "leds": 30,
   "bright": 160, "mode": 0, "goalDelay": 0, "shlErr": 2, "sseRe": 0,
@@ -83,7 +97,7 @@ En tappad rapport gör därför inget, och skillnaden räknas ut i efterhand.
 händelsens tid från upptiden.
 
 Händelser: `boot`, `ota_ok` (ny firmware kvitterad), `ota_fail`,
-`ota_rollback`.
+`ota_rollback`, `support` (läggs till av Worker:n).
 
 ## Styra lamporna
 
