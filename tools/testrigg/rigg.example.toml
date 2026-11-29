@@ -1,0 +1,49 @@
+# Testriggens inställningar. Kopiera till rigg.toml (som inte checkas in) och
+# fyll i det som gäller din bänk. Allt som saknas här hoppas över: utan kamera
+# körs inga kameratester, utan plugg inga strömtester.
+
+[lampa]
+# Serieporten. "auto" tar första /dev/cu.usbserial-*, cu.SLAB_USBtoUART eller
+# cu.wchusbserial*.
+port = "auto"
+# Lampans IP. Tomt = läses ur #status (eller ur "i" på en äldre firmware).
+ip = ""
+
+[kamera]
+# Namnet som macOS visar (ffmpeg -f avfoundation -list_devices true -i ""),
+# eller ett index. Tomt = ingen kamera.
+enhet = ""
+bredd = 1280
+hojd = 720
+# Bildrutor att slänga efter varje mönsterbyte, medan exponeringen sätter sig.
+insvangning = 8
+
+[plugg]
+# shelly2 (Plus/Pro, Gen2+), shelly1 (Gen1), tasmota, kasa, homeassistant,
+# manuell (testet ber dig dra ur och sätta i), eller ingen.
+typ = "ingen"
+adress = ""
+# Bara homeassistant: entiteten, och token i miljövariabeln HA_TOKEN.
+entitet = ""
+# Kasa/Tapo med konto: användare/lösenord i KASA_USER/KASA_PASS.
+
+[ota]
+# Porten testriggens OTA-server lyssnar på. macOS brandvägg frågar första
+# gången — tillåt Python, annars når lampan inte datorn.
+port = 8765
+# Releasen som provas, t.ex. "v1.9.0-rc6". Tom = senaste pre-release.
+kandidat = ""
+# Äldsta version i flottan, att uppgradera från.
+gammal = "v1.8.0"
+
+[granser]
+# Gränserna testerna dömer efter. Höj inte för att få grönt — ta reda på varför.
+heap_min_byte = 40000         # lägsta lediga heap under ett test
+heap_block_min_byte = 20000   # största lediga block (TLS behöver ~16 kB)
+stack_led_min_byte = 1024     # rendertaskens marginal, se LED_TASK_STACK
+stack_loop_min_byte = 2048
+bildruta_max_us = 8000        # 120 fps = 8,3 ms per bildruta
+show_max_us = 6000
+sena_bildrutor_andel = 0.01
+effekt_max_w = 20.0           # 3 A × 5 V strömtak + ESP32 + nätdelens förluster
+uppkoppling_max_s = 60

@@ -1,0 +1,35 @@
+[project]
+name = "lovglod-testrigg"
+version = "0.1.0"
+description = "Testrigg för LövGlöd: seriekabel, kamera och smart plugg"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "pyserial>=3.5",
+    "numpy>=1.26",
+    "opencv-python>=4.9",
+    "pytest>=8.0",
+]
+
+[project.optional-dependencies]
+# TP-Link Kasa/Tapo-pluggar. Shelly, Tasmota och Home Assistant går över
+# vanlig HTTP och behöver inget extra.
+kasa = ["python-kasa>=0.7"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "smoke: snabbt, före varje rc (~5 min)",
+    "boot: uppstartens tider, mjukt och till flottan",
+    "render: bildrutor, referenser och tider — ingen kamera",
+    "visual: kameran tittar på lampan",
+    "stress: hög last, flood och missbruk",
+    "fault: felinjektion — WiFi, krascher, vakthund",
+    "power: smarta pluggen — strömavbrott, brownout, effekt",
+    "replay: inspelade matcher genom /push",
+    "ota: uppgradering, nedgradering och trasiga releaser",
+    "slow: tar mer än tio minuter",
+]

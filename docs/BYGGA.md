@@ -71,6 +71,7 @@ src/netcheck.cpp        nätverksdiagnostik (DNS/TCP) för /debug
 src/updater.cpp         signerad self-update från GitHub Releases
 src/telemetry.cpp       driftstatistiken, se nedan
 src/wiring_test.cpp     kopplingstest för listen, egen miljö (esp32dev_wiring)
+src/testrigg.cpp        testriggens #-kommandon över seriekabeln, se TESTA.md
 include/ota_pubkey.h    publik nyckel för OTA-signaturen
 include/logo_svg.h      loggan och ikonen som statussidan serverar
 tools/generate-ota-key.sh  skapar nyckelparet
@@ -89,6 +90,7 @@ tools/matchdag-prototyp/  matchdagens nedräkning som webbsida, för att prova
                         LED_COUNTDOWN innan den skrevs i firmwaren
 tools/skarmslackare/    macOS-skärmsläckare av produktfilmen (bygg.sh [--installera])
 mock/server.py          mockserver för labbtest, styrsida på /
+tools/testrigg/         testriggen: pytest, kamera, smart plugg, soak — se TESTA.md
 mock/recordings/        inspelade matcher, en mapp per match (README i de analyserade)
 docs/                   guiderna: montera, glöden, installera, bygga
 hardware/v2/            STL-filer per utskriftsplatta, plus limfixturen och pucken
@@ -371,6 +373,9 @@ git tag v1.2.0     && git push origin v1.2.0       # alla
 
 Betalampor tar den nyaste releasen oavsett sort, så när `v1.2.0` publiceras
 efter `v1.2.0-rc1` går de över till den stabila och fortsätter därifrån.
+
+**Före en stabil tagg:** kör testriggen mot rc-binären på en bänklampa, med
+alla nivåer från röktest till tre dygns soak. Se [TESTA.md](TESTA.md).
 
 **Dra tillbaka en trasig beta:** gör den till utkast eller ta bort den.
 Betalamporna rullar då tillbaka till den näst nyaste vid nästa kontroll.

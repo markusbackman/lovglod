@@ -98,6 +98,9 @@ struct Settings {
     void load();
     void noteBoot(bool poweredOn, bool abnormal);
     void save();
+    // Hur många gånger inställningarna öppnats för skrivning sedan start.
+    // Flashen tål ett begränsat antal raderingar; testriggen håller koll.
+    static uint32_t nvsWrites();
     void clearWifi();
     void noteLiveGame(const String &uuid, uint32_t startUtc,
                       const String &home, const String &away);

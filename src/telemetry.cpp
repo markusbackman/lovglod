@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "leds.h"
 #include "shl.h"
+#include "testrigg.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -345,7 +346,9 @@ void loop(bool inLiveWindow) {
         if (!support && !settings.telemetryBasic) return;
         gStarted   = true;
         gCrashOff  = false;
+        const uint32_t s0 = millis();
         const bool ok = send(full, support);
+        Testrigg::noteTelemetry(ok, millis() - s0);
         gNextSend  = millis() + (ok ? interval() : TELEMETRY_RETRY_MS);
         Serial.printf("[tele] %s — %s\n", gStatus.c_str(), gLastTrace.c_str());
         return;
@@ -362,7 +365,9 @@ void loop(bool inLiveWindow) {
     if ((int32_t)(millis() - gNextSend) < 0) return;
     if (inLiveWindow) return;         // väntar in slutsignalen, och tar då kön med sig
 
+    const uint32_t s0 = millis();
     const bool ok = send(settings.telemetryExtended);
+    Testrigg::noteTelemetry(ok, millis() - s0);
     gNextSend = millis() + (ok ? interval() : TELEMETRY_RETRY_MS);
     Serial.printf("[tele] %s — %s\n", gStatus.c_str(), gLastTrace.c_str());
 }

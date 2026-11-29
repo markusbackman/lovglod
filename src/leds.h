@@ -191,4 +191,64 @@ void setWorkProgress(uint8_t done, uint8_t total);
 // fadeToBlackBy(28), vilket sänker en fulltänd list med ~11 % per bildruta. Den
 // måste släckas, inte tonas.
 void blank();
+
+// ── Testriggen (tools/testrigg, src/testrigg.cpp) ──────────────────────────
+// Inget här ändrar något i vanlig drift. Händelserna köas alltid men läses
+// bara av testriggen; resten verkar först när testriggen ber om det.
+enum EventType : uint8_t {
+    EV_MODE         = 1,   // a = nytt LedMode
+    EV_GOAL         = 2,   // ett mål tändes (efter tv-fördröjningen), a = vikt
+    EV_SIGH         = 3,   // en suck tändes
+    EV_SHOW_TIMEOUT = 4,   // en utskrift gav upp, a = ms
+};
+struct Event {
+    EventType type;
+    uint8_t   a;
+    uint32_t  at;          // listens klocka
+};
+// Nästa händelse ur kön, falskt när den är tom. Bara en läsare.
+bool     takeEvent(Event &e);
+uint32_t eventsLost();
+
+struct RenderStats {
+    uint32_t frames       = 0;   // bildrutor ritade sedan start
+    uint32_t late         = 0;   // varv med mer än dubbla takten emellan
+    uint32_t showLastUs   = 0;
+    uint32_t showMaxUs    = 0;   // längsta FastLED.show()
+    uint32_t frameMaxUs   = 0;   // längsta bildruta, ritning + utskrift
+    uint32_t showTimeouts = 0;   // utskrifter som gav upp (RMT-felet)
+};
+// reset nollar toppvärdena (late, max), inte räknarna.
+RenderStats renderStats(bool reset = false);
+
+// Det listen just nu skickar ut.
+struct Frame {
+    uint16_t count;
+    uint8_t  rgb[LED_COUNT_MAX * 3];  // R,G,B per diod, före ljusstyrka och strömtak
+    uint8_t  brightness;         // inställd ljusstyrka
+    uint8_t  fade;               // lamplägets toning, 255 = full
+    uint8_t  limited;            // det strömtaket sänker ljusstyrka×toning till
+    LedMode  mode;
+    uint32_t at;
+};
+Frame frame();
+
+// Fryst klocka: rendertasken ritar inget själv, testStep() ritar ett givet
+// antal bildrutor med exakt 1000/FPS ms emellan. Med testReset() först blir
+// bildrutorna desamma varje gång för samma läge och frö.
+// Listens klocka: millis(), eller testklockan när den är fryst.
+uint32_t clock();
+void testFreeze(bool frozen);
+bool testFrozen();
+void testReset(uint16_t seed);
+void testStep(uint16_t frames);
+
+// Testmönster som ersätter effekterna tills testPatternOff().
+void testPattern(const uint8_t *rgb, uint16_t n, uint8_t brightness);
+void testPatternOff();
+
+// Håller listens lås i ms millisekunder från anroparens task. Med mer än
+// vakthundens tid blir det en task_wdt-omstart — samma väg som ett show()
+// som hänger.
+void testHoldLock(uint32_t ms);
 }

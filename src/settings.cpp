@@ -5,6 +5,9 @@
 Settings settings;
 static Preferences prefs;
 static const char *NS = "lovenled";
+static uint32_t gWrites = 0;          // öppningar för skrivning sedan start, se nvsWrites()
+
+uint32_t Settings::nvsWrites() { return gWrites; }
 
 void Settings::load() {
     prefs.begin(NS, /*readOnly=*/true);
@@ -82,6 +85,7 @@ String Settings::supportCode() const {
 }
 
 void Settings::save() {
+    gWrites++;
     prefs.begin(NS, /*readOnly=*/false);
     prefs.putString("ssid", wifiSsid);
     prefs.putString("pass", wifiPass);
@@ -118,6 +122,7 @@ void Settings::noteBoot(bool poweredOn, bool abnormal) {
     if (poweredOn)     abnormalBoots = 0;
     else if (abnormal) abnormalBoots++;
 
+    gWrites++;
     prefs.begin(NS, /*readOnly=*/false);
     prefs.putULong("boots", bootCount);
     prefs.putULong("badboots", abnormalBoots);
@@ -131,6 +136,7 @@ void Settings::noteLiveGame(const String &uuid, uint32_t startUtc,
     if (uuid == liveUuid && startUtc == liveStart) return;
     liveUuid = uuid; liveStart = startUtc; liveHome = home; liveAway = away;
     liveScoreHome = liveScoreAway = -1;
+    gWrites++;
     prefs.begin(NS, /*readOnly=*/false);
     prefs.putChar("livesh", -1);
     prefs.putChar("livesa", -1);
@@ -144,6 +150,7 @@ void Settings::noteLiveGame(const String &uuid, uint32_t startUtc,
 void Settings::noteLiveScore(int home, int away) {
     if (home == liveScoreHome && away == liveScoreAway) return;
     liveScoreHome = home; liveScoreAway = away;
+    gWrites++;
     prefs.begin(NS, /*readOnly=*/false);
     prefs.putChar("livesh", liveScoreHome);
     prefs.putChar("livesa", liveScoreAway);

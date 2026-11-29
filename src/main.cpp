@@ -29,6 +29,7 @@
 #include "updater.h"
 #include "netcheck.h"
 #include "telemetry.h"
+#include "testrigg.h"
 
 // Skjuter upp OTA-kvittensen. Arduino-kärnan kvitterar annars redan i
 // initArduino() (cores/esp32/esp32-hal-misc.c), alltså innan setup() ens körts,
@@ -340,11 +341,46 @@ static bool demoKey(char c) {
     return false;
 }
 
-static void handleSerialCommands() {
-    if (!Serial.available()) return;
-    const char c = Serial.read();
-    while (Serial.available()) Serial.read();     // släng resten av raden
+static void handleSerialKey(char c);
 
+// En rad som börjar med # är testriggens (src/testrigg.cpp) och samlas ihop
+// till radslutet. Allt annat är de vanliga entangentskommandona, som verkar
+// direkt — seriemonitorn skickar varje tangent för sig, utan radslut.
+static String   gCmdLine;
+static bool     gInCmd = false;
+static uint32_t gCmdAt = 0;
+
+static void handleSerialCommands() {
+    while (Serial.available()) {
+        const char c = Serial.read();
+        if (gInCmd) {
+            if (c == '\n' || c == '\r') {
+                gInCmd = false;
+                Testrigg::handleLine(gCmdLine);
+                gCmdLine = "";
+                return;                   // en rad per varv, resten nästa
+            }
+            if (gCmdLine.length() < 1000) gCmdLine += c;
+            continue;
+        }
+        if (c == '#') {
+            gInCmd = true;
+            gCmdLine = "";
+            gCmdAt = millis();
+            continue;
+        }
+        while (Serial.available() && Serial.peek() != '#') Serial.read();  // resten av raden
+        handleSerialKey(c);
+        return;
+    }
+    // En halv rad som aldrig fick sitt radslut ska inte äta nästa tangent.
+    if (gInCmd && millis() - gCmdAt > 3000) {
+        gInCmd = false;
+        gCmdLine = "";
+    }
+}
+
+static void handleSerialKey(char c) {
     switch (c) {
         case 'w': case 'W':
             Serial.println("[cmd] glömmer sparat WiFi, startar om i setup-läge");
@@ -426,6 +462,7 @@ static bool clockIsSane() { return time(nullptr) > 1700000000; }
 static void markTimeSynced() {
     gTimeSynced        = true;
     status.timeSynced  = true;
+    Testrigg::mark("time");
     Serial.printf("[tid] synkad: %s\n",
                   formatLocal(time(nullptr), "%Y-%m-%d %H:%M").c_str());
 }
@@ -938,6 +975,7 @@ static void serviceLive() {
     }
 
     status.sseLive = Shl::sseConnected();
+    if (status.sseLive) Testrigg::mark("sse");
 
     maybeDance();
 
@@ -1061,7 +1099,10 @@ static void endPushMode() {
 }
 
 // ── WiFi ────────────────────────────────────────────────────────────────────
+static bool gWifiFaked = false;       // ansluter till testriggens döda nät
+
 static void beginConnect() {
+    Testrigg::mark("wifi_start");
     Serial.printf("[wifi] ansluter till \"%s\"\n", settings.wifiSsid.c_str());
     Portal::stop();
 
@@ -1075,7 +1116,11 @@ static void beginConnect() {
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);            // WiFi-sleep ger hack i LED-timingen
     WiFi.setHostname(DEVICE_HOSTNAME);
-    WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPass.c_str());
+    // Testriggens "#wifi drop": anslut till ett nät som inte finns, precis som
+    // när routern är borta. Loopen byter till det riktiga när tiden gått ut.
+    gWifiFaked = Testrigg::wifiHeld();
+    if (gWifiFaked) WiFi.begin(Testrigg::kDeadSsid, "testrigg");
+    else            WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPass.c_str());
 
     gConnectStarted = millis();
     gState = AppState::Connecting;
@@ -1102,6 +1147,7 @@ static void enterPortal(bool credentialsFailed) {
 }
 
 static void goOnline() {
+    Testrigg::mark("wifi");
     Serial.printf("[wifi] ansluten, IP %s\n", WiFi.localIP().toString().c_str());
     gWifiEverUp = true;               // halva friskkriteriet, se B5
 
@@ -1121,6 +1167,7 @@ static void goOnline() {
     gFetchNow          = true;                    // hämta direkt
     gFirstFetchPending = true;                    // ...och visa förlopp medan den går
     Updater::scheduleCheckIn(60000);              // men vänta lite med OTA-kollen
+    Testrigg::mark("online");
 }
 
 // ── Omstartsorsak ───────────────────────────────────────────────────────────
@@ -1215,6 +1262,7 @@ static void serviceOtaValidation() {
         status.otaOnTrial = false;
         settings.clearOtaPending();
         Telemetry::event("ota_ok", FW_VERSION);
+        Testrigg::mark("ota_valid");
         Serial.println(healthy ? "[ota] kvitterad som frisk — rollback avblåst"
                                : "[ota] inget WiFi konfigurerat — kvitterar ändå");
         return;
@@ -1268,8 +1316,13 @@ static void serviceNightlyRestart() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 void setup() {
+    // Testriggens #pixels-rad är upp till ~920 tecken, och loopen kan stå i
+    // ett TLS-handslag i en sekund. Kärnans 256 byte räcker inte till det.
+    Serial.setRxBufferSize(1024);
     Serial.begin(115200);
     delay(200);
+    Testrigg::begin(esp_reset_reason() == ESP_RST_POWERON);
+    Testrigg::mark("setup");
     Serial.println("\n\n== LövGlöd v" FW_VERSION " ==");
     printSerialHelp();
 
@@ -1307,6 +1360,7 @@ void setup() {
     // Kort uppstartsflöde så man ser att listen lever. Rendertasken ritar
     // svepet; här väntar vi bara ut det innan nätet tar över.
     Leds::start();
+    Testrigg::mark("leds");
     delay(BOOT_FILL_MS + BOOT_HOLD_MS);
 
     if (settings.hasWifi()) beginConnect();
@@ -1317,6 +1371,7 @@ void loop() {
     Portal::loop();
     serviceOtaValidation();
     handleSerialCommands();
+    Testrigg::loop();
     if (Portal::demoPending()) demoKey(Portal::takeDemo());
     demoLoop();
 
@@ -1325,6 +1380,12 @@ void loop() {
 
     switch (gState) {
         case AppState::Connecting:
+            if (gWifiFaked && !Testrigg::wifiHeld()) {
+                // "Routern" är tillbaka. Byt nät utan att börja om tidsgränsen.
+                gWifiFaked = false;
+                WiFi.disconnect(false, false);
+                WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPass.c_str());
+            }
             if (WiFi.status() == WL_CONNECTED) {
                 goOnline();
             } else if (millis() - gConnectStarted > WIFI_CONNECT_TIMEOUT_MS) {
@@ -1379,7 +1440,10 @@ void loop() {
             }
 
             if (!pushActive() && (gFetchNow || (int32_t)(millis() - gNextScheduleFetch) >= 0)) {
+                const uint32_t f0 = millis();
                 refreshSchedule(gFirstFetchPending);
+                Testrigg::noteFetch(millis() - f0);
+                Testrigg::mark(gDataOk ? "schedule" : "schedule_fail");
                 if (gFirstFetchPending) Leds::setShowSetup(false);
                 gFirstFetchPending = false;
             }
@@ -1416,7 +1480,10 @@ void loop() {
                     Updater::clearRequest();
                     // Aldrig automatiskt mitt i en match — en omstart i tredje
                     // perioden vore synd. Manuell begäran får gå igenom ändå.
-                    if (manual || !gInLiveWindow) Updater::checkAndApply(settings.otaSource);
+                    if (manual || !gInLiveWindow) {
+                        Updater::checkAndApply(settings.otaSource);
+                        Testrigg::mark("ota_check");
+                    }
                 } else if (manual) {
                     Updater::clearRequest();
                 }

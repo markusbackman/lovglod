@@ -12,3 +12,12 @@ tools/match-day-movie/ut/
 tools/match-day-movie/ljud/
 tools/match-day-movie/tillgangar/
 tools/skarmslackare/ut/
+
+# Testriggen: lokala inställningar, resultat och nedladdade releaser.
+# Historiken (en rad per körning, bara mätvärden) checkas in — den är det som
+# jämför versionerna. Körningarna själva, med loggar och bilder, stannar lokalt.
+tools/testrigg/rigg.toml
+tools/testrigg/resultat/*
+!tools/testrigg/resultat/historik.jsonl
+tools/testrigg/.cache/
+tools/testrigg/.venv/

@@ -8,6 +8,16 @@
 
 namespace {
 
+// ── Klockan ─────────────────────────────────────────────────────────────────
+// All tid här inne går genom clk(), även FastLEDs beatsin8() och vänner (via
+// USE_GET_MILLISECOND_TIMER i platformio.ini och get_millisecond_timer()
+// längst ner). I vanlig drift är det millis() rakt av. Testriggen kan frysa den
+// och stega bildruta för bildruta, så att samma läge från samma start alltid
+// ger samma bildrutor — det är vad referensbilderna i tools/testrigg vilar på.
+bool     gClockFrozen = false;
+uint32_t gClockNow    = 0;
+inline uint32_t clk() { return gClockFrozen ? gClockNow : millis(); }
+
 CRGB      leds[LED_COUNT_MAX];
 CRGB      fx[LED_COUNT_MAX];             // slutspurten ritas här och blandas in över glöden
 uint8_t   sparkleLevel[LED_COUNT_MAX];   // separat lager så gnistor kan tona ut ovanpå glöden
@@ -59,7 +69,7 @@ LedStrip gStrip = LED_STRIP_UNSET;
 CRGB     probeWs[LED_COUNT_MAX];
 CRGB     probeApa[LED_COUNT_MAX];
 
-uint8_t probePhase() { return millis() / STRIP_PROBE_MS % 3; }
+uint8_t probePhase() { return clk() / STRIP_PROBE_MS % 3; }
 
 void showProbe(uint8_t brightness) {
     const uint8_t phase = probePhase();
@@ -78,17 +88,55 @@ void showProbe(uint8_t brightness) {
     FastLED.show(brightness);
 }
 
+// ── Testriggen ──────────────────────────────────────────────────────────────
+// Händelser som rendertasken ser först: lägesbyten, mål och suckar som faktiskt
+// tändes (efter tv-fördröjningen) och utskrifter som fick ge upp. Rendertasken
+// skriver aldrig till Serial själv — en full UART-buffert skulle hacka i
+// bilden — utan lägger dem här, och loopTask tömmer kön (Leds::takeEvent).
+// Full kö: den äldsta skrivs över och räknas i gEvLost.
+constexpr uint8_t EV_QUEUE = 16;
+Leds::Event gEv[EV_QUEUE];
+uint8_t     gEvHead = 0, gEvLen = 0;
+uint32_t    gEvLost = 0;
+
+void pushEvent(Leds::EventType type, uint8_t a) {
+    if (gEvLen == EV_QUEUE) { gEvHead = (gEvHead + 1) % EV_QUEUE; gEvLen--; gEvLost++; }
+    gEv[(gEvHead + gEvLen) % EV_QUEUE] = {type, a, clk()};
+    gEvLen++;
+}
+
+Leds::RenderStats gStats;
+
+// Testmönster: ersätter effekterna helt så länge det är på — kamerans
+// kalibrering och färgordningstestet behöver veta exakt vad som lyser.
+bool    gPatternOn  = false;
+uint8_t gPatternBri = 0;
+CRGB    gPattern[LED_COUNT_MAX];
+
 // Alla utskrifter går här, så att RGBW-packningen inte kan glömmas.
 void show(uint8_t brightness) {
-    if (gStrip == LED_STRIP_UNSET) { showProbe(brightness); return; }
-    if (gRgbw) packRgbw(leds);
-    FastLED.show(brightness);
+    const uint32_t t0 = micros();
+    if (gStrip == LED_STRIP_UNSET) {
+        showProbe(brightness);
+    } else {
+        if (gRgbw) packRgbw(leds);
+        FastLED.show(brightness);
+    }
+    // FASTLED_RMT_MAX_TICKS_FOR_GTX_SEM ger upp efter 100 ms. En vanlig
+    // utskrift av 150 dioder tar under 5 ms, så över 50 ms är en som gav upp.
+    const uint32_t us = micros() - t0;
+    gStats.showLastUs = us;
+    if (us > gStats.showMaxUs) gStats.showMaxUs = us;
+    if (us > 50000) {
+        gStats.showTimeouts++;
+        pushEvent(Leds::EV_SHOW_TIMEOUT, (uint8_t)std::min<uint32_t>(us / 1000, 255));
+    }
 }
 void show() { show(FastLED.getBrightness()); }
 
 LedMode   gMode          = LED_BOOT;
 bool      gSparkles      = false;
-uint32_t  gGoalUntil     = 0;        // millis() då fyrverkeriet ska sluta
+uint32_t  gGoalUntil     = 0;        // clk() då fyrverkeriet ska sluta
 uint32_t  gGoalStart     = 0;
 uint8_t   gGoalImp       = GOAL_TEST_IMPORTANCE;  // pågående fyrverkeris vikt
 uint8_t   gUpdatePercent = 0;
@@ -142,7 +190,8 @@ struct Guard {
 inline void forceMode(LedMode m) {
     if (m == gMode) return;
     gMode      = m;
-    gModeSince = millis();
+    gModeSince = clk();
+    pushEvent(Leds::EV_MODE, m);
 }
 
 const uint8_t FPS = 120;
@@ -192,7 +241,7 @@ void drawGlow(uint8_t minVal, uint8_t maxVal, uint8_t bpm, uint8_t green = YELLO
 
     const uint16_t span   = maxVal - minVal;
     const uint8_t  breath = minVal + (uint8_t)(((uint32_t)eased * span + 32768) >> 16);
-    const uint16_t t      = millis() / 24;
+    const uint16_t t      = clk() / 24;
 
     for (uint16_t i = 0; i < gCount; i++) {
         // ±18 % variation per LED, långsamt vandrande längs listen
@@ -217,11 +266,11 @@ void drawGlow(uint8_t minVal, uint8_t maxVal, uint8_t bpm, uint8_t green = YELLO
 void updateSparkles(bool force = false) {
     // Förfluten tid och inte en tidsstämpel framåt: gnistorna kan ha stått av i
     // månader, och en så gammal deadline ser ut att ligga i framtiden så fort
-    // millis() passerat 2^31. Då uteblev glittret i upp till 25 dygn.
-    if ((gSparkles || force) && millis() - gLastSparkle >= gSparkleGap) {
+    // clk() passerat 2^31. Då uteblev glittret i upp till 25 dygn.
+    if ((gSparkles || force) && clk() - gLastSparkle >= gSparkleGap) {
         sparkleLevel[random16(gCount)] = 255;
         // Slumpad väntan runt medelvärdet ger ett oregelbundet, naturligt glitter
-        gLastSparkle = millis();
+        gLastSparkle = clk();
         gSparkleGap  = random16(SPARKLE_MEAN_INTERVAL_MS / 2,
                                 SPARKLE_MEAN_INTERVAL_MS * 3 / 2);
     }
@@ -244,7 +293,7 @@ uint32_t goalDurationMs(uint8_t imp) {
 }
 
 void drawGoal() {
-    const uint32_t elapsed = millis() - gGoalStart;
+    const uint32_t elapsed = clk() - gGoalStart;
     const uint32_t strobe  = GOAL_STROBE_MIN_MS +
                              (uint32_t)(GOAL_STROBE_MAX_MS - GOAL_STROBE_MIN_MS) * gGoalImp / 255;
     const uint32_t volley  = GOAL_VOLLEY_SLOW_MS -
@@ -252,8 +301,8 @@ void drawGoal() {
 
     if (elapsed < strobe) {
         // ~14 Hz. Varannan blixt vit, varannan mättat gul.
-        const uint16_t phase = (millis() / 36) % 2;
-        const bool     white = ((millis() / 72) % 2) == 0;
+        const uint16_t phase = (clk() / 36) % 2;
+        const bool     white = ((clk() / 72) % 2) == 0;
         if (phase) {
             fill_solid(leds, gCount, white ? CRGB(255, 244, 210) : gold(255));
         } else {
@@ -287,7 +336,7 @@ void drawGoal() {
     }
 
     // Sista sekunden tonar ner mot standby istället för att slockna tvärt
-    const int32_t left = (int32_t)(gGoalUntil - millis());
+    const int32_t left = (int32_t)(gGoalUntil - clk());
     if (left < 1200 && left > 0) {
         nscale8(leds, gCount, (uint8_t)map(left, 0, 1200, 60, 255));
     }
@@ -317,7 +366,7 @@ void drawVictory() {
     for (uint8_t v = 0; v < VICTORY_VOLLEYS; v++) {
         // Salvorna är samma resa förskjuten i tid, så strömmen aldrig tar slut.
         const uint32_t phase =
-            (millis() + (uint32_t)v * VICTORY_TRAVEL_MS / VICTORY_VOLLEYS) % VICTORY_TRAVEL_MS;
+            (clk() + (uint32_t)v * VICTORY_TRAVEL_MS / VICTORY_VOLLEYS) % VICTORY_TRAVEL_MS;
         const uint16_t travel = (uint32_t)phase * center / VICTORY_TRAVEL_MS;
 
         // Kometen tonar ut längs resan i stället för att slockna vid kanten.
@@ -439,7 +488,7 @@ void drawLive(float dt) {
 // korn faller ut mot kanterna. Längden står inte i datan, så när glaset runnit
 // ut andas listen lugnt tills nästa period faktiskt rapporteras.
 void drawIntermission() {
-    const uint32_t now  = millis();
+    const uint32_t now  = clk();
     const float    est  = gMood.pauseEstMs ? (float)gMood.pauseEstMs : 1000.0f * PAUSE_EST_S;
     const float    left = est - (float)(now - gMood.pauseStartMs);
     const float    c    = (gCount - 1) / 2.0f;
@@ -476,7 +525,7 @@ void drawIntermission() {
 // andra. Skottrycket flyttar gränsen — skjuter Löven mest tar guldet mark — och
 // den darrar och gnistrar.
 void drawOvertime() {
-    const uint32_t now = millis();
+    const uint32_t now = clk();
     const float n1  = inoise8((uint16_t)(now * 0.0896f)) / 255.0f;
     const float n2  = inoise8((uint16_t)(now * 0.5376f) + 9000) / 255.0f;
     const float dir = gMood.usAtStart ? 1 : -1;
@@ -515,7 +564,7 @@ void drawWinComets() {
 
     const float c = (gCount - 1) / 2.0f;
     for (uint8_t v = 0; v < WIN_VOLLEYS; v++) {
-        const float   p    = ((millis() + (uint32_t)v * WIN_TRAVEL_MS / WIN_VOLLEYS) %
+        const float   p    = ((clk() + (uint32_t)v * WIN_TRAVEL_MS / WIN_VOLLEYS) %
                               WIN_TRAVEL_MS) / (float)WIN_TRAVEL_MS;
         const uint8_t life = cometLife(p);
         for (int8_t dir = -1; dir <= 1; dir += 2) {
@@ -530,7 +579,7 @@ void drawWinComets() {
 // Segerdansen: guld- och gröna block jagar utåt från mitten medan laget tackar
 // publiken, och de sista sekunderna tonar över i segerläget.
 void drawDance(float dt) {
-    const uint32_t age = millis() - gModeSince;
+    const uint32_t age = clk() - gModeSince;
     const float    c   = (gCount - 1) / 2.0f;
     const CRGB     green = CHSV(104, 255, 170);
     for (uint16_t i = 0; i < gCount; i++) {
@@ -557,7 +606,7 @@ void drawDance(float dt) {
 // `since` är effektens nolltid: lägesbytet i intåget, effektbytet när samma
 // mönster står som ljus mellan matcher.
 void drawWalkonBlocks(uint32_t since) {
-    const uint32_t age  = millis() - since;
+    const uint32_t age  = clk() - since;
     const bool     flip = (age / WALKON_SWAP_MS) & 1;
     for (uint16_t i = 0; i < gCount; i++) {
         const bool green = ((i / WALKON_BLOCK) & 1) ^ flip;
@@ -570,7 +619,7 @@ void drawWalkonBlocks(uint32_t since) {
 void drawWalkonLine(uint32_t since) {
     const uint32_t cycle = WALKON_LINE_MS + WALKON_LINE_HOLD_MS + WALKON_LINE_FADE_MS +
                            WALKON_LINE_GAP_MS;
-    const uint32_t t     = (millis() - since) % cycle;
+    const uint32_t t     = (clk() - since) % cycle;
     const float    c     = (gCount - 1) / 2.0f;
 
     // Halva linjens längd, från mitten. Ett steg förbi änden så att de yttersta
@@ -611,7 +660,7 @@ float countdownHeat(float left) {
 }
 
 void drawCountdown(float dt) {
-    const float left = gCdLeft - (millis() - gCdAt) / 1000.0f;
+    const float left = gCdLeft - (clk() - gCdAt) / 1000.0f;
     const float h    = countdownHeat(left);
     const float done = clampf(1 - (left - WALKON_START_S) / (float)(COUNTDOWN_S - WALKON_START_S));
 
@@ -677,7 +726,7 @@ uint32_t gIdlePrevSince = 0;
 uint32_t gIdleSwitchAt  = 0;         // 0 = ingen övertoning pågår
 CRGB     idleFrom[LED_COUNT_MAX];
 
-// Effekten som ska synas nu. Växlingen räknar på millis() rakt av och inte på
+// Effekten som ska synas nu. Växlingen räknar på clk() rakt av och inte på
 // tiden i standby, så att en match eller ett mål emellan inte nollar
 // turordningen — annars skulle första effekten i urvalet visas om och om igen.
 IdleFx idleWanted(uint32_t now) {
@@ -710,7 +759,7 @@ void drawIdleFx(IdleFx fx, uint32_t since) {
 }
 
 void drawIdle() {
-    const uint32_t now  = millis();
+    const uint32_t now  = clk();
     const IdleFx   want = idleWanted(now);
     if (want != gIdleShown) {
         gIdlePrev      = gIdleShown;
@@ -736,7 +785,7 @@ void drawIdle() {
 // Suck vid motståndarmål: allt faller ihop mot mörker och hämtar sig.
 void applySigh() {
     if (!gSighStart) return;
-    const uint32_t a = millis() - gSighStart;
+    const uint32_t a = clk() - gSighStart;
     if (a >= SIGH_MS) { gSighStart = 0; return; }
     const float m = a < 400 ? lerpf(1, 0.05f, a / 400.0f)
                             : lerpf(0.05f, 1, smoothf((a - 400) / (float)(SIGH_MS - 400)));
@@ -759,7 +808,7 @@ void drawPortal(uint8_t hue, uint8_t sat) {
 
 void drawConnecting() {
     fadeToBlackBy(leds, gCount, 28);
-    const uint16_t pos = (millis() / 18) % gCount;
+    const uint16_t pos = (clk() / 18) % gCount;
     leds[pos] = gold(255);
 }
 
@@ -777,7 +826,7 @@ void drawConnecting() {
 // Kanten räknas i 8.8-fixpunkt (256 steg per diod) så att den kan tona mellan
 // dioderna i stället för att hoppa en hel diod i taget.
 void drawBoot() {
-    const uint32_t e = millis() - gModeSince;
+    const uint32_t e = clk() - gModeSince;
 
     // Kanten går 3 dioder förbi listens slut, annars hinner de sista aldrig
     // upp i full styrka innan tiden är ute.
@@ -845,17 +894,25 @@ void fireGoal(uint32_t now, uint8_t importance) {
         if (importance > gGoalImp) gGoalImp = importance;
         if ((int32_t)(until - gGoalUntil) > 0) gGoalUntil = until;
     }
+    pushEvent(Leds::EV_GOAL, importance);
     forceMode(LED_GOAL);
 }
 
 void startSigh() {
-    gSighStart = millis() | 1;       // 0 betyder "ingen suck"
+    gSighStart = clk() | 1;       // 0 betyder "ingen suck"
+    pushEvent(Leds::EV_SIGH, 0);
 }
 
 // ── Bildrutan ───────────────────────────────────────────────────────────────
 // Anropas bara av rendertasken, med låset taget.
 void renderFrame() {
-    const uint32_t now = millis();
+    gStats.frames++;
+    if (gPatternOn) {
+        memcpy(leds, gPattern, sizeof(CRGB) * gCount);
+        show(gPatternBri);
+        return;
+    }
+    const uint32_t now = clk();
     // Klämman gör en stall — flashskrivning, en tappad takt — osynlig för
     // fasackumulatorerna: de tar ett normalt steg i stället för ett språng.
     const float dt = gPrevFrame ? std::min(now - gPrevFrame, 100u) / 1000.0f : 0;
@@ -925,12 +982,25 @@ void renderFrame() {
     show(scale8(FastLED.getBrightness(), (uint8_t)(gFade * 255)));
 }
 
-// Rendertasken. Takten hålls av vTaskDelayUntil, inte av millis()-jämförelser,
+// Rendertasken. Takten hålls av vTaskDelayUntil, inte av clk()-jämförelser,
 // så bildrutorna ligger jämnt oavsett hur länge ritandet tog.
 void renderTask(void *) {
     TickType_t last = xTaskGetTickCount();
+    TickType_t prev = last;
     for (;;) {
-        { Guard g; renderFrame(); }
+        {
+            Guard g;
+            const TickType_t t = xTaskGetTickCount();
+            // Mer än dubbla takten sedan förra bildrutan: en tappad bildruta.
+            if ((t - prev) > 2 * pdMS_TO_TICKS(1000 / FPS)) gStats.late++;
+            prev = t;
+            const uint32_t t0 = micros();
+            // Fryst klocka: tasken håller takten men ritar ingenting. Det gör
+            // Leds::testStep(), som driver klockan själv.
+            if (!gClockFrozen) renderFrame();
+            const uint32_t us = micros() - t0;
+            if (us > gStats.frameMaxUs) gStats.frameMaxUs = us;
+        }
         esp_task_wdt_reset();
         // Efter en stall (flashskrivning, ett show() som fick ge upp) ligger
         // `last` långt efter. vTaskDelayUntil skulle då rita ikapp med en skur
@@ -988,7 +1058,7 @@ void begin(LedStrip strip, uint16_t count) {
     // loopTask — alltså på kärna 1, samma kärna som rendertasken sedan ritar på.
     FastLED.clear(true);
     memset(sparkleLevel, 0, sizeof(sparkleLevel));
-    gModeSince = millis();
+    gModeSince = clk();
     Serial.printf("[led] %s, %u dioder\n", stripName(strip), gCount);
 }
 
@@ -1075,7 +1145,8 @@ void lockMode(LedMode m) {
     gLocked     = true;
     gLockedMode = m;
     gMode       = m;
-    gModeSince  = millis();          // alltid om från början, även samma läge
+    gModeSince  = clk();          // alltid om från början, även samma läge
+    pushEvent(Leds::EV_MODE, m);
 }
 
 void unlockMode() { Guard g; gLocked = false; }
@@ -1107,7 +1178,7 @@ bool sparkles() { Guard g; return gSparkles; }
 
 void triggerGoal(uint32_t delayMs, uint8_t importance) {
     Guard g;
-    const uint32_t now = millis();
+    const uint32_t now = clk();
 
     if (delayMs) {
         if (gPendingCount >= GOAL_QUEUE_MAX) {
@@ -1138,7 +1209,7 @@ void triggerGoal(uint32_t delayMs, uint8_t importance) {
 void sigh(uint32_t delayMs) {
     Guard g;
     if (delayMs) {
-        gSighAt      = millis() + delayMs;
+        gSighAt      = clk() + delayMs;
         gSighPending = true;
     } else {
         startSigh();
@@ -1150,7 +1221,7 @@ void setMood(const MatchMood &m) { Guard g; gMood = m; }
 void setCountdown(int32_t secondsLeft) {
     Guard g;
     gCdLeft = secondsLeft;
-    gCdAt   = millis();
+    gCdAt   = clk();
 }
 
 void dance() { Guard g; forceMode(LED_DANCE); }
@@ -1160,7 +1231,7 @@ uint8_t pendingGoals() { Guard g; return gPendingCount; }
 uint32_t pendingGoalInMs() {
     Guard g;
     if (!gPendingCount) return 0;
-    const int32_t left = (int32_t)(gPendingAt[0] - millis());
+    const int32_t left = (int32_t)(gPendingAt[0] - clk());
     return left > 0 ? (uint32_t)left : 0;
 }
 
@@ -1199,4 +1270,118 @@ void blank() {
     show();
 }
 
+// ── Testriggen ──────────────────────────────────────────────────────────────
+bool takeEvent(Event &e) {
+    Guard g;
+    if (!gEvLen) return false;
+    e = gEv[gEvHead];
+    gEvHead = (gEvHead + 1) % EV_QUEUE;
+    gEvLen--;
+    return true;
+}
+
+uint32_t eventsLost() { Guard g; return gEvLost; }
+
+RenderStats renderStats(bool reset) {
+    Guard g;
+    const RenderStats s = gStats;
+    if (reset) {
+        gStats.late = gStats.showMaxUs = gStats.frameMaxUs = 0;   // räknarna står kvar
+    }
+    return s;
+}
+
+Frame frame() {
+    Guard g;
+    Frame f;
+    f.count      = gCount;
+    for (uint16_t i = 0; i < gCount; i++) {
+        f.rgb[i * 3]     = leds[i].r;
+        f.rgb[i * 3 + 1] = leds[i].g;
+        f.rgb[i * 3 + 2] = leds[i].b;
+    }
+    f.brightness = gPatternOn ? gPatternBri : FastLED.getBrightness();
+    f.fade       = gPatternOn ? 255 : (uint8_t)(gFade * 255);
+    const uint8_t eff = scale8(f.brightness, f.fade);
+    // Det strömtaket gör av bildrutan: FastLED räknar fram samma tal i show().
+    f.limited = calculate_max_brightness_for_power_vmA(leds, gCount, eff, LED_PSU_VOLTS,
+                                                       LED_MAX_MILLIAMPS);
+    f.mode = gMode;
+    f.at   = clk();
+    return f;
+}
+
+uint32_t clock() { Guard g; return clk(); }
+
+void testFreeze(bool frozen) {
+    Guard g;
+    if (frozen && !gClockFrozen) gClockNow = millis();
+    gClockFrozen = frozen;
+    if (!frozen) gPrevFrame = 0;     // inget språng i fasackumulatorerna
+}
+
+bool testFrozen() { Guard g; return gClockFrozen; }
+
+void testReset(uint16_t seed) {
+    Guard g;
+    // Med fryst klocka börjar allt på samma klockslag, så att även effekter
+    // som räknar på klockan rakt av (glöden, beatsin8) ritar likadant.
+    if (gClockFrozen) gClockNow = 1000000;
+    memset(leds, 0, sizeof(leds));
+    memset(fx, 0, sizeof(fx));
+    memset(sparkleLevel, 0, sizeof(sparkleLevel));
+    random16_set_seed(seed);
+    gPrevFrame    = 0;
+    gHeartPhase   = gWavePhase = 0;
+    gSighStart    = 0;
+    gSighPending  = false;
+    gPendingCount = 0;
+    gLastSparkle  = clk();
+    gSparkleGap   = 0;
+    gCdFlash      = 0;
+    gFade         = gDark && !gLocked ? 0.0f : 1.0f;
+    gModeSince    = clk();
+    gIdleShown    = gIdlePrev = gIdleFx;
+    gIdleSince    = gIdlePrevSince = clk();
+    gIdleSwitchAt = 0;
+    gCdAt         = clk();
+    gGoalImp      = GOAL_TEST_IMPORTANCE;
+    gGoalStart    = clk();
+    gGoalUntil    = clk() + goalDurationMs(gGoalImp);
+}
+
+void testStep(uint16_t frames) {
+    for (uint16_t i = 0; i < frames; i++) {
+        Guard g;
+        if (!gClockFrozen) return;
+        gClockNow += 1000 / FPS;
+        renderFrame();
+    }
+}
+
+void testPattern(const uint8_t *rgb, uint16_t n, uint8_t brightness) {
+    Guard g;
+    memset(gPattern, 0, sizeof(gPattern));
+    for (uint16_t i = 0; i < n && i < gCount; i++)
+        gPattern[i] = CRGB(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
+    gPatternBri = brightness;
+    gPatternOn  = true;
+}
+
+void testPatternOff() {
+    Guard g;
+    if (!gPatternOn) return;
+    gPatternOn = false;
+    memset(leds, 0, sizeof(leds));   // effekterna bygger vidare från svart
+}
+
+void testHoldLock(uint32_t ms) {
+    Guard g;
+    delay(ms);
+}
+
 }  // namespace Leds
+
+// FastLEDs tidtagning (beatsin8() med flera) går också genom testklockan.
+// Deklarerad i lib8tion.h när USE_GET_MILLISECOND_TIMER är satt.
+uint32_t get_millisecond_timer() { return clk(); }
