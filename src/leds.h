@@ -18,7 +18,8 @@ enum LedMode : uint8_t {
     LED_OVERTIME,    // övertid och straffar: dragkamp mellan lagen
     LED_DANCE,       // slutsignal, vi vann: segerdans, sedan segerläget
     LED_WALKON_BLOCKS,// intåg: block i grönt och gult som byter färg, som sargen
-    LED_WALKON_LINE  // intåg: grön linje som växer ut från mitten
+    LED_WALKON_LINE, // intåg: grön linje som växer ut från mitten
+    LED_COUNTDOWN    // matchdag: läktaren fylls och strålkastare sveper, fram till intåget
 };
 
 // Det listen behöver veta om matchen för att rita matchljuset. main.cpp räknar
@@ -131,6 +132,11 @@ void sigh(uint32_t delayMs = 0);
 
 // Matchläget för LED_LIVE, LED_INTERMISSION och LED_OVERTIME.
 void setMood(const MatchMood &m);
+
+// Nedräkningen (LED_COUNTDOWN): sekunder kvar till planerad start just nu.
+// Rendertasken räknar vidare själv mellan anropen, så det räcker att main.cpp
+// säger till en gång per varv.
+void setCountdown(int32_t secondsLeft);
 
 // Segerdansen. Tar över som målfyrverkeriet och lämnar till segerläget.
 void dance();

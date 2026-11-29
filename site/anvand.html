@@ -103,9 +103,16 @@ dl[style*="width: 1280px"], ul[style*="width: 1280px"], ol[style*="width: 1280px
   section[style*="padding: 120px 0"] { padding-top: 56px !important; padding-bottom: 56px !important; }
   section[style*="padding: 104px 0"] { padding-top: 56px !important; padding-bottom: 56px !important; }
 
-  /* Menyn: logotyp och knapp, länkarna ryms inte */
-  header nav { display: none !important; }
-  header div[style*="gap: 40px"] { gap: 16px !important; }
+  /* Menyn: logotyp och knapp överst, länkarna på egen rad under */
+  header[style*="height: 64px"] { height: auto !important; }
+  header div[style*="gap: 40px"] { gap: 16px !important; flex-wrap: wrap !important; row-gap: 0 !important; padding-top: 12px !important; }
+  header div[style*="gap: 40px"] > .btn { margin-left: auto !important; }
+  header nav {
+    order: 3; flex: 1 1 100% !important; flex-wrap: wrap !important;
+    gap: 6px 20px !important; padding: 12px 0 !important; font-size: 14px !important;
+  }
+  header nav .navlink { padding: 4px 0; }
+  section[id], [id] { scroll-margin-top: 144px; }
 
   /* Allt rutnät blir en spalt */
   [style*="grid-template-columns: repeat("],
@@ -214,7 +221,7 @@ dl[style*="width: 1280px"], ul[style*="width: 1280px"], ol[style*="width: 1280px
         <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 20px;">
           <li style="border-top: 1px solid #cecece; padding-top: 16px; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px;">
             <span style="font-family: Antonio, sans-serif; font-weight: 700; font-size: 36px; line-height: 1; color: #124734;">01</span>
-            <div style="display: flex; flex-direction: column; gap: 4px;"><h3 style="font-size: 20px; font-weight: 700;">Koppla in USB-C</h3><p style="font-size: 16px; line-height: 1.45; color: #484848;">Uttaget sitter i sockelns baksida. En vanlig USB-C-laddare på 5 V och minst 2 A räcker. Listen flödar in i gult och börjar sedan pulsa <b>grönt</b>.</p></div>
+            <div style="display: flex; flex-direction: column; gap: 4px;"><h3 style="font-size: 20px; font-weight: 700;">Koppla in strömmen</h3><p style="font-size: 16px; line-height: 1.45; color: #484848;">Uttaget sitter i sockelns baksida. Använd en <b>USB-A-laddare</b> på 5 V och minst 2 A och en kabel med <b>USB-A i ena änden och USB-C i den andra</b>. En USB-C-laddare eller en kabel med USB-C i båda ändar ger ingen ström alls. Listen flödar in i gult och börjar sedan pulsa <b>grönt</b>.</p></div>
           </li>
           <li style="border-top: 1px solid #cecece; padding-top: 16px; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px;">
             <span style="font-family: Antonio, sans-serif; font-weight: 700; font-size: 36px; line-height: 1; color: #124734;">02</span>
@@ -231,7 +238,7 @@ dl[style*="width: 1280px"], ul[style*="width: 1280px"], ol[style*="width: 1280px
         </ol>
       </div>
       <div style="display: flex; flex-direction: column; gap: 48px;">
-        <figure style="margin: 0; display: flex; flex-direction: column; align-items: center; gap: 14px;"><img src="assets/portal-setup.webp" alt="Setup-sidan i mobilen: rubriken Anslut din LövGlöd, en lista med nätverk, fält för nätverksnamn och lösenord och knappen Spara och anslut." width="300" height="538" loading="lazy" style="width: 300px; height: auto; border: 10px solid #0c2a1f; border-radius: 30px; box-shadow: 0 24px 48px rgba(0,0,0,0.22);"><figcaption style="font-size: 14px; line-height: 1.45; text-align: center; color: #484848;">Så ser setup-sidan ut i mobilen. Välj nät, skriv lösenordet, klart.</figcaption></figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; align-items: center; gap: 14px;"><img src="assets/portal-setup.webp" alt="Setup-sidan i mobilen: rubriken Anslut din med LövGlöd-logotypen, en lista med nätverk, fält för nätverksnamn och lösenord, rutan för driftstatistik och knappen Spara och anslut." width="300" height="638" loading="lazy" style="width: 300px; height: auto; border: 10px solid #0c2a1f; border-radius: 30px; box-shadow: 0 24px 48px rgba(0,0,0,0.22);"><figcaption style="font-size: 14px; line-height: 1.45; text-align: center; color: #484848;">Så ser setup-sidan ut i mobilen. Välj nät, skriv lösenordet, klart.</figcaption></figure>
       <div style="background: #f7f7f7; padding: 40px; display: flex; flex-direction: column; gap: 20px; border-left: 6px solid #124734;">
         <h3 style="font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #124734;">Har du byggt den själv?</h3>
         <p style="font-size: 17px; line-height: 1.5; color: #242424;">Första gången efter flashning visar portalen bara <b>listvalet</b>. Välj den LED-list du lödde in, <b>WS2812B</b>, <b>SK6812 RGBW</b> eller <b>APA102</b>, och <b>antal dioder</b>, och tryck <i>Spara list</i>.</p>
@@ -281,11 +288,11 @@ dl[style*="width: 1280px"], ul[style*="width: 1280px"], ol[style*="width: 1280px
         <dt style="padding: 18px 0; border-bottom: 1px solid rgba(255,255,255,0.18); font-weight: 700;">Uppdateringskälla</dt>
         <dd style="margin: 0; padding: 18px 0; border-bottom: 1px solid rgba(255,255,255,0.18); line-height: 1.5; color: rgba(255,255,255,0.85);">Låt stå på <code>markusbackman/lovglod</code>. Tomt fält stänger av uppdateringarna.</dd>
         <dt style="padding: 18px 0; border-bottom: 1px solid rgba(255,255,255,0.18); font-weight: 700;">Driftstatistik</dt>
-        <dd style="margin: 0; padding: 18px 0; border-bottom: 1px solid rgba(255,255,255,0.18); line-height: 1.5; color: rgba(255,255,255,0.85);"><b>På</b> är standard. Lampan skickar en liten hälsorapport var sjätte timme, aldrig under en match: version, upptid, omstarter, ledigt minne och WiFi-signal. Inget om ditt nät, din IP-adress eller ditt hem. Exakt vad som skickas står under <i>Felsökning</i>.</dd>
+        <dd style="margin: 0; padding: 18px 0; border-bottom: 1px solid rgba(255,255,255,0.18); line-height: 1.5; color: rgba(255,255,255,0.85);"><b>Utökad</b> är standard: en liten hälsorapport var sjätte timme, aldrig under en match, med version, upptid, omstarter, ledigt minne, WiFi-signal och inställningar. <b>Grund</b> skickar bara version, omstarter och uppdateringar en gång per dygn. Inget om ditt nät, din IP-adress eller ditt hem. Exakt vad som skickas står under <i>Felsökning</i>.</dd>
         <dt style="padding: 18px 0; border-bottom: 0 solid transparent; font-weight: 700;">Felsökningsläge</dt>
         <dd style="margin: 0; padding: 18px 0; border-bottom: 0 solid transparent; line-height: 1.5; color: rgba(255,255,255,0.85);">Låt stå på <b>Av</b>. Det är till för utveckling och låter en testserver styra lampan i stället för SHL.</dd>
       </dl>
-        <figure style="margin: 0; display: flex; flex-direction: column; align-items: center; gap: 14px;"><img src="assets/portal-status.webp" alt="Statussidan i mobilen: LövGlöd-logotypen, läget Standby och en tabell med lampläget, ljuset mellan matcher, nästa match, senaste resultat och ställningen nu." width="300" height="538" loading="lazy" style="width: 300px; height: auto; border: 10px solid #0c2a1f; border-radius: 30px; box-shadow: 0 24px 48px rgba(0,0,0,0.22);"><figcaption style="font-size: 14px; line-height: 1.45; text-align: center; color: rgba(255,255,255,0.7);">Statussidan i mobilen. Överst syns läget och nästa match, längre ner inställningarna.</figcaption></figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; align-items: center; gap: 14px;"><img src="assets/portal-status.webp" alt="Statussidan i mobilen: LövGlöd-logotypen, läget Standby och en tabell med lampläget, ljuset mellan matcher, nästa match, senaste resultat och ställningen nu." width="300" height="535" loading="lazy" style="width: 300px; height: auto; border: 10px solid #0c2a1f; border-radius: 30px; box-shadow: 0 24px 48px rgba(0,0,0,0.22);"><figcaption style="font-size: 14px; line-height: 1.45; text-align: center; color: rgba(255,255,255,0.7);">Statussidan i mobilen. Överst syns läget och nästa match, längre ner inställningarna.</figcaption></figure>
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 20px;">
@@ -337,7 +344,7 @@ dl[style*="width: 1280px"], ul[style*="width: 1280px"], ol[style*="width: 1280px
       <div style="display: flex; flex-direction: column;">
         <div style="border-top: 2px solid #124734; padding: 20px 0 24px; display: flex; flex-direction: column; gap: 8px;">
           <h3 style="font-size: 21px; font-weight: 700;">Listen lyser inte alls</h3>
-          <p style="font-size: 16px; line-height: 1.5; color: #484848;">Kolla <i>Lampa</i> på statussidan: i läget <b>Bara match</b> är den släckt mellan matcherna, och <b>Av</b> är alltid släckt. Står den på <i>Alltid på</i>, prova en annan USB-C-laddare och kabel, och kontrollera att ljusstyrkan inte står på 5.</p>
+          <p style="font-size: 16px; line-height: 1.5; color: #484848;">Kolla <i>Lampa</i> på statussidan: i läget <b>Bara match</b> är den släckt mellan matcherna, och <b>Av</b> är alltid släckt. Står den på <i>Alltid på</i>, kontrollera att laddaren har ett USB-A-uttag och att kabeln går från USB-A till USB-C. Med USB-C i båda ändar får lampan ingen ström. Prova sedan en annan laddare och kabel, och kontrollera att ljusstyrkan inte står på 5.</p>
         </div>
         <div style="border-top: 1px solid #cecece; padding: 20px 0 24px; display: flex; flex-direction: column; gap: 8px;">
           <h3 style="font-size: 21px; font-weight: 700;">Den pulsar rött</h3>
@@ -369,11 +376,15 @@ dl[style*="width: 1280px"], ul[style*="width: 1280px"], ol[style*="width: 1280px
         </div>
         <div style="border-top: 1px solid #cecece; padding: 20px 0 24px; display: flex; flex-direction: column; gap: 8px;">
           <h3 style="font-size: 21px; font-weight: 700;">Lampan startar om av sig själv</h3>
-          <p style="font-size: 16px; line-height: 1.5; color: #484848;">Titta på <i>Omstarter</i> och <i>Senaste omstart</i>. Startar den om vid ljusa effekter räcker laddaren inte till. Byt till en på minst 2 A, eller sänk ljusstyrkan.</p>
+          <p style="font-size: 16px; line-height: 1.5; color: #484848;">Titta på <i>Omstarter</i> och <i>Senaste omstart</i>. Startar den om vid ljusa effekter räcker laddaren inte till. Byt till en USB-A-laddare på minst 2 A, eller sänk ljusstyrkan.</p>
         </div>
         <div style="border-top: 1px solid #cecece; padding: 20px 0 24px; display: flex; flex-direction: column; gap: 8px;">
           <h3 style="font-size: 21px; font-weight: 700;">Byta WiFi eller börja om</h3>
           <p style="font-size: 16px; line-height: 1.5; color: #484848;">Nytt nät: <i>Glöm WiFi</i> på statussidan, sedan steg 2–4 under <a href="#anslut" style="text-decoration: underline;">Anslut</a>. Vill du nollställa allt, också listvalet: flasha om kortet enligt <a href="https://github.com/markusbackman/lovglod/blob/main/docs/INSTALLERA.md" style="text-decoration: underline;">installationsguiden</a>.</p>
+        </div>
+        <div style="border-top: 1px solid #cecece; padding: 20px 0 24px; display: flex; flex-direction: column; gap: 8px;">
+          <h3 style="font-size: 21px; font-weight: 700;">Behöver du hjälp?</h3>
+          <p style="font-size: 16px; line-height: 1.5; color: #484848;">Öppna statussidan och gå till rutan <i>Hjälp</i>. Där står <i>lampans kod</i>, åtta siffror som visar vilken lampa det gäller, och knappen <i>Mejla support</i> öppnar ett mejl med koden och lampans status ifyllda.</p>
         </div>
       </div>
     </div>

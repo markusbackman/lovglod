@@ -32,9 +32,16 @@ lampor som finns, vilka som tystnat eller är värda en titt, versionerna, de
 senaste händelserna, och för varje lampa kurvor över WiFi-signal och minne.
 Logga in med `ADMIN_TOKEN`. Inloggningen sparas i en cookie i 90 dagar.
 
-En lampa räknas som **tyst** när den inte hörts av på 12 timmar, alltså två
-missade rapporter. **Titta** betyder onormala omstarter, brownout, krasch eller
+En lampa räknas som **tyst** efter två missade rapporter: 12 timmar för en
+lampa med utökad statistik, 48 timmar för en med bara grunden. **Titta** betyder onormala omstarter, brownout, krasch eller
 watchdog vid senaste starten, signal under −80 dBm eller under 30 kB minne.
+
+Ringer eller mejlar någon om sin lampa, uppger de **lampans kod**, åtta
+siffror som `4821-3907`, från statussidan. Sökrutan ovanför tabellen hittar
+lampan på koden, med eller utan bindestreck, och också på namn eller ID. Koden
+sparas inte: den är lampans ID som tal, modulo 10^8, och räknas fram både i
+lampan (`Settings::supportCode`) och på sidan (`supportCode`). Lampor utan
+namn heter "Lampa 4821-3907".
 
 Sidan ligger i `src/dashboard.html`. Så här provar du den lokalt:
 
@@ -43,6 +50,57 @@ npx wrangler d1 execute lovglod-telemetri --local --file=schema.sql
 echo ADMIN_TOKEN=test > .dev.vars
 npx wrangler dev
 ```
+
+## Signal om nya lampor
+
+När ett okänt lamp-ID rapporterar för första gången skickar Worker:n en
+pushnotis via [ntfy](https://ntfy.sh): namn, firmware, antal lysdioder, WiFi och
+hur stor flottan nu är. Hitta på ett långt, svårgissat ämne — den som känner
+till ämnet kan läsa notiserna — och prenumerera på det i ntfy-appen:
+
+```sh
+npx wrangler secret put NTFY_TOPIC    # t.ex. lovglod-7f3c9a1e5b2d
+```
+
+Egen ntfy-server: sätt `NTFY_URL` i `wrangler.toml`, och `NTFY_TOKEN` som
+hemlighet om servern kräver inloggning. Saknas `NTFY_TOPIC` går signalen som
+mejl i stället, om veckobrevet är inställt. En lampa som fabriksåterställts får
+nytt ID och räknas alltså som ny.
+
+## Veckobrevet
+
+Varje måndag morgon (05:41 UTC) kommer ett mejl om veckan som gått: hur många
+lampor som är i drift jämfört med veckan innan, nya lampor, versionerna,
+uppdateringar som lyckats och misslyckats — och en lista över lampor att
+möjligen agera på:
+
+- tysta sedan mer än 12 timmar (men mindre än 30 dagar — sedan räknas lampan
+  som nedplockad och nämns inte längre),
+- onormala omstarter, brownout, krasch eller watchdog,
+- WiFi under −80 dBm eller under 30 kB minne någon gång under veckan,
+- misslyckade eller tillbakarullade uppdateringar,
+- stabila lampor som ligger efter den nyaste stabila versionen i flottan.
+
+Mejlet skickas med [Resend](https://resend.com). Skapa ett konto och en
+API-nyckel. Utan egen domän går det bara att skicka till adressen kontot är
+registrerat på, vilket räcker här; med en verifierad domän sätter du
+`MAIL_FROM` i `wrangler.toml`.
+
+```sh
+npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put MAIL_TO       # flera mottagare: kommaseparerat
+npx wrangler deploy
+```
+
+Förhandsvisa brevet, eller skicka det direkt för att prova:
+
+```sh
+curl -H "Authorization: Bearer $ADMIN_TOKEN" https://…/v1/veckobrev            # HTML
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://…/v1/veckobrev    # skicka
+```
+
+Lokalt: `npx wrangler dev --test-scheduled` och sedan
+`curl "localhost:8787/__scheduled?cron=41+5+*+*+1"`.
 
 ## Läsa ut
 
@@ -58,11 +116,25 @@ npx wrangler d1 execute lovglod-telemetri --remote --command \
   "SELECT name, fw, datetime(last_seen,'unixepoch') FROM lamps"
 ```
 
+## Nivåer
+
+| | Grund | Utökad |
+|---|---|---|
+| När | En gång per dygn | Var 6:e timme |
+| Fält | `id`, `fw`, `beta`, `t`, `up`, `boots`, `badBoots`, `reset`, `ota_*`-händelser | Allt nedan |
+| Av/på | På från start, ingår i användarvillkoren. Kan slås av under Avancerat | Förkryssad i setup-portalen, går att slå av där och under Avancerat |
+
+`lvl` i rapporten säger vilken det är (saknas i v1, som alltid var utökad).
+Knappen **Skicka lampans status till support** på statussidan skickar en hel
+rapport en gång, med `support: true`, oavsett nivå. Den får komma en minut
+efter förra rapporten och syns som händelsen `support`. En grundrapport har
+inget namn, och då tas lampans sparade namn bort.
+
 ## Rapporten
 
 ```json
 {
-  "v": 1, "id": "3fa1c09e7b2d4410", "name": "Mamma", "fw": "1.4.0", "beta": false,
+  "v": 2, "lvl": 2, "id": "3fa1c09e7b2d4410", "name": "Mamma", "fw": "1.4.0", "beta": false,
   "t": 1790619090, "up": 21600, "boots": 12, "badBoots": 0, "reset": "poweron",
   "heap": 121000, "minHeap": 84000, "rssi": -63, "strip": "WS2812B", "leds": 30,
   "bright": 160, "mode": 0, "goalDelay": 0, "shlErr": 2, "sseRe": 0,
@@ -76,7 +148,7 @@ En tappad rapport gör därför inget, och skillnaden räknas ut i efterhand.
 händelsens tid från upptiden.
 
 Händelser: `boot`, `ota_ok` (ny firmware kvitterad), `ota_fail`,
-`ota_rollback`.
+`ota_rollback`, `support` (läggs till av Worker:n).
 
 ## Styra lamporna
 

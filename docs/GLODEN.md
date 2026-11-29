@@ -16,6 +16,7 @@ avslutas med hur du skruvar på beteendet och ställer in tv-fördröjningen.
 | [Standby](#led_standby--den-långsamma-glöden) | Långsamt gult andetag, ~7 s | Vardag — här står lampan nästan jämt |
 | [Ljus mellan matcher](#ljus-mellan-matcher--välj-vardagsljuset) | Glöden, kometer, intågets block eller linje — eller växlande | Vardag, om du valt något annat än glöden |
 | [Vann senast](#vann-senast--gröna-kometer) | Gröna kometer över grön glöd | Björklöven vann sin senaste match — lyser till nästa nedsläpp |
+| [Matchdag](#led_countdown--ljusshowen-på-matchdagen) | Läktaren fylls från spetsen, strålkastare sveper | Sex timmar kvar till nedsläpp och nedåt — det mörka är tiden kvar |
 | [Match pågår](#led_live--match-pågår) | Bärnsten, dubbelt så snabbt andetag | Matchfönstret är öppet |
 | [Slutspurt](#slutspurten--ovanpå-matchglöden) | Hjärtslag, guldregn eller anfallsvågor ovanpå glöden | Tajt match mot slutet av tredje |
 | [Paus](#led_intermission--timglaset) | Bärnstensstapel som krymper mot mitten | Paus mellan perioderna |
@@ -345,6 +346,33 @@ vet lampan inte vem som vann: den dansar inte, och segerläget tänds som förut
 när played-games bekräftar vinsten.
 
 Förlust går direkt tillbaka till standby.
+
+### `LED_COUNTDOWN` — ljusshowen på matchdagen
+
+Arenans ljusshow före nedsläpp, och samtidigt en klocka. Från sex timmar före
+planerad start (`COUNTDOWN_S`) fram till intåget:
+
+- **Läktaren** fylls från lövets spets upp längs båda kanterna, grönt nertill
+  och guld upptill. Det tända är tiden som gått, det mörka tiden kvar. På 30
+  dioder är det 24 minuter per diod och sida, och när de två sidorna möts i
+  toppen är det dags för intåget.
+- **Strålkastarna** sveper fram och tillbaka över lövet i vitt, grönt och guld.
+  En till att börja med, upp till fem (`COUNTDOWN_BEAMS`) mot slutet, allt
+  fortare.
+- **Sista kvarten** blixtrar hela listen i takt, från 30 till 150 slag i
+  minuten, och gnistor dyker upp de sista timmarna.
+
+Intensiteten följer en kurva i tre raka steg: 0 sex timmar före, 45 % en timme
+före, 75 % en kvart före och full vid intåget.
+
+Inne i matchfönstret gäller samma vakt som för intåget: går matchklockan redan
+är matchen igång, och då blir det matchglöd. Seger- och felläget går före.
+Uppspelningar och mockserverns push får ingen nedräkning. Med lampläget *Bara
+match* syns bara den del som ligger efter att lampan tänts.
+
+Går att slå av under Inställningar på statussidan (*Ljusshow som räknar ner på
+matchdagen*). I demoläget spelas hela dagen upp på 90 sekunder: tangent `n` i
+seriemonitorn, och under *Testa ljuset*.
 
 ### `LED_WALKON_BLOCKS` och `LED_WALKON_LINE` — intåget
 

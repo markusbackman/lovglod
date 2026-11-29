@@ -40,6 +40,7 @@ bool       gRunning    = false;
 bool       gRoutesRegistered = false;
 bool       gSubmitted  = false;
 bool       gRefresh    = false;
+bool       gSupportSent = false;      // "Skicka till support" just tryckt
 PushState  gPush;
 bool       gPushPending = false;
 char       gDemoKey    = 0;          // knapp på /ljus som väntar på loop()
@@ -70,7 +71,7 @@ body{margin:0;background:var(--bg);color:#000;font:16px/1.5 var(--body)}
  text-transform:uppercase;color:var(--gold)}
 h1{margin:0;font:700 44px/.95 var(--disp);text-transform:uppercase;overflow-wrap:anywhere}
 h1 .mark{display:block;height:72px;width:auto;margin-left:-3px}
-.gl{color:#F8D12B}
+h1 .mark:not(:first-child){margin-top:10px}
 .lead{margin:12px 0 0;font-size:17px;color:rgba(255,255,255,.88)}
 .lead b{color:#fff}
 main.in{padding-top:24px;padding-bottom:48px}
@@ -115,6 +116,9 @@ td:first-child{width:40%;padding-right:12px;font-size:13px;font-weight:600;
 .ok{font-weight:700;color:var(--g7)}
 .note{margin:12px 0 0;font-size:14px;color:var(--mut)}
 .card>.note:first-child{margin-top:0}
+.card>p:first-child{margin-top:0}
+.code{margin:4px 0 14px;font:700 34px/1.1 var(--disp);letter-spacing:.06em;color:var(--g7);
+ font-variant-numeric:tabular-nums;user-select:all}
 .foot{margin:32px 0 0;text-align:center;font-size:14px;font-style:italic;color:var(--mut)}
 pre{margin:0 0 4px;white-space:pre-wrap;word-break:break-all;font:12px/1.45 ui-monospace,Menlo,monospace;
  background:var(--g9);color:#D8E3DD;padding:12px;max-height:260px;overflow:auto}
@@ -158,6 +162,25 @@ String htmlEscape(const String &s) {
         }
     }
     return o;
+}
+
+// För mailto-länkar: allt utom bokstäver, siffror och -._~ procentkodas, så
+// att radbrytningar och åäö kommer fram i mejlprogrammet.
+static String urlEncode(const String &s) {
+    static const char hex[] = "0123456789ABCDEF";
+    String out;
+    out.reserve(s.length() * 3);
+    for (size_t i = 0; i < s.length(); i++) {
+        const uint8_t c = (uint8_t)s[i];
+        if (isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~') {
+            out += (char)c;
+        } else {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+    }
+    return out;
 }
 
 // Sidhuvud: mörkgrön list med klubbmärket, grön hero med rubrik, sedan <main>.
@@ -338,7 +361,7 @@ void handleStripSave() {
 void handleSetup() {
     if (settings.ledStrip == LED_STRIP_UNSET) { handleStripPage(); return; }
 
-    String p = head("LövGlöd — WiFi", "Välkommen hem", F("Anslut din Löv<span class=gl>Glöd</span>"),
+    String p = head("LövGlöd — WiFi", "Välkommen hem", F("Anslut din<img class=mark src=/logo.svg alt='LövGlöd'>"),
                     F("Välj ditt WiFi så börjar lampan följa Björklöven."));
     p += F("<div class=card><form method=POST action=/save>"
            "<label>Nätverk</label><select name=ssid_pick "
@@ -353,9 +376,9 @@ void handleSetup() {
     if (Telemetry::available()) {
         p += F("<input type=hidden name=telef value=1><label class=check>"
                "<input type=checkbox name=tele value=1");
-        if (settings.telemetry) p += F(" checked");
-        p += F("><span>Skicka driftstatistik till den som byggt lampan — version, "
-               "omstarter och WiFi-signal. Inget om ditt nät eller hem.</span></label>");
+        if (settings.telemetryExtended) p += F(" checked");
+        p += F("><span>Skicka utökad driftstatistik till den som byggt lampan — "
+               "WiFi-signal, minne och inställningar. Inget om ditt nät eller hem.</span></label>");
     }
     p += F("<button type=submit>Spara och anslut</button></form>"
            "<p class=note>Lampan startar om och ansluter. Lyckas det inte dyker "
@@ -375,7 +398,7 @@ void handleSave() {
 
     settings.wifiSsid = server.arg("ssid");
     settings.wifiPass = server.arg("pass");
-    if (server.hasArg("telef")) settings.telemetry = server.hasArg("tele");
+    if (server.hasArg("telef")) settings.telemetryExtended = server.hasArg("tele");
     settings.save();
     gSubmitted = true;
 
@@ -412,6 +435,7 @@ void handleStatus() {
     };
 
     row("Läge",             status.state, true);
+    row("Lampans kod",      settings.supportCode());
     if (status.demo.length())
         row("Demoläge",     status.demo + "  — avsluta på /ljus", true);
     {
@@ -495,6 +519,14 @@ void handleStatus() {
     }
     p += F("</select></div><p class=note>Matchen, målen och segerläget går alltid före. "
            "Se hur effekterna ser ut under <a href=/ljus>Testa ljuset</a>.</p></div>"
+           // Kryssrutan skickas inte alls när den är urkryssad — det dolda
+           // fältet säger att formuläret hade den med.
+           "<input type=hidden name=cdform value=1>"
+           "<label class=check><input type=checkbox name=countdown value=1");
+    p += settings.countdown ? F(" checked") : F("");
+    p += F("> Ljusshow som räknar ner på matchdagen</label>"
+           "<p class=note>Från sex timmar före nedsläpp: läktaren fylls från spetsen "
+           "och strålkastare sveper, allt fortare fram till intåget.</p>"
            "<label for=bright>Ljusstyrka <output id=bv>");
     p += String(settings.brightness);
     p += F("</output> av 255</label>"
@@ -520,6 +552,60 @@ void handleStatus() {
            "<form method=POST action=/forget onsubmit=\"return confirm('Glöm WiFi och starta setup-portalen?')\">"
            "<button class=ghost type=submit>Glöm WiFi</button></form>"
            "</div>");
+
+    // ---- Hjälp -------------------------------------------------------------
+    // Koden är det som pekar ut lampan i driftstatistiken. Den ska gå att läsa
+    // upp i telefon, och mejlet fyller i den själv tillsammans med det som
+    // brukar behövas för att felsöka — men inte SSID eller IP-adress.
+    {
+        const String code = settings.supportCode();
+        String body = "Hej!\n\n(Beskriv vad som händer här.)\n\n---\n"
+                      "Lampans kod: " + code + "\n";
+        if (settings.lampName.length()) body += "Namn: " + settings.lampName + "\n";
+        body += "Firmware: v" FW_VERSION "\n"
+                "Läge: " + status.state + "\n"
+                "Senaste omstart: " + status.resetReason + "\n"
+                "Upptid: " + String(millis() / 60000) + " min\n"
+                "Signal: " + String(WiFi.RSSI()) + " dBm\n";
+        // Adressen går baklänges i två delar och sätts ihop av skriptet nedan,
+        // se SUPPORT_MAIL_USER i config.h. Utan JavaScript öppnas mejlet utan
+        // mottagare, men med koden och statusen ifyllda.
+        const auto rev = [](String s) {
+            for (size_t i = 0, j = s.length(); i + 1 < j; i++, j--) {
+                const char c = s[i]; s.setCharAt(i, s[j - 1]); s.setCharAt(j - 1, c);
+            }
+            return s;
+        };
+        const String q = "?subject=" + urlEncode("LövGlöd " + code) + "&body=" + urlEncode(body);
+        p += "<h2>Hjälp</h2><div class=card><p>Behöver du hjälp med lampan? Uppge "
+             "lampans kod, så vet vi vilken lampa det gäller.</p>"
+             "<p class=code>" + code + "</p>"
+             "<a class='btn ghost' href='" GUIDE_URL "' target=_blank rel=noopener>"
+             "Kom igång och felsökning</a>"
+             "<a class='btn ghost' id=mail href='mailto:" + q + "' data-u='" +
+             htmlEscape(rev(SUPPORT_MAIL_USER)) + "' data-h='" + htmlEscape(rev(SUPPORT_MAIL_HOST)) +
+             "'>Mejla support</a><p class=note id=mailto></p>";
+        // Ett ja till just den här rapporten, för den som ringer support och
+        // inte har den utökade statistiken på.
+        if (Telemetry::available()) {
+            p += gSupportSent
+                     ? F("<p class=note>Rapporten skickas nu. Uppge lampans kod, så "
+                         "hittar support den.</p>")
+                     : F("<form method=POST action=/telemetri><input type=hidden name=support value=1>"
+                         "<button class=ghost type=submit>Skicka lampans status till support</button>"
+                         "</form><p class=note>En hel hälsorapport, en gång: version, "
+                         "omstarter, WiFi-signal, minne och inställningar. Inget om ditt "
+                         "nät eller hem.</p>");
+        }
+        gSupportSent = false;              // kvittot visas en gång
+        p += F("</div>"
+             "<script>(function(){var a=document.getElementById('mail'),"
+             "r=function(s){return s.split('').reverse().join('')},"
+             "u=r(a.dataset.u||''),h=r(a.dataset.h||'');if(!u||!h)return;"
+             "var m=u+String.fromCharCode(64)+h;"
+             "a.href='mailto:'+m+a.getAttribute('href').slice(7);"
+             "document.getElementById('mailto').textContent='Eller mejla '+m}())</script>");
+    }
 
     // ---- Avancerat ---------------------------------------------------------
     p += adv ? F("<details class=adv open>") : F("<details class=adv>");
@@ -549,6 +635,7 @@ void handleStatus() {
     row("LED-taskens stack", String(Leds::stackFree()) + " B kvar som minst");
     row("Upptid",           String(millis() / 60000) + " min");
     row("Senaste omstart",  status.resetReason, status.resetAbnormal);
+    row("Nattlig omstart",  "varje natt " + status.nightlyAt);
     row("Omstarter",        String(settings.abnormalBoots) +
                             " onormala sedan strömpåslag  (" +
                             String(settings.bootCount) + " starter totalt)",
@@ -560,7 +647,8 @@ void handleStatus() {
     row("Uppdatering",      updateStatus());
     row("Kanal",            String(settings.otaBeta ? "Beta" : "Stabil"));
     if (Telemetry::available())
-        row("Driftstatistik", settings.telemetry ? "På" : "Av");
+        row("Driftstatistik", !settings.telemetryBasic   ? "Av"
+                              : settings.telemetryExtended ? "Utökad" : "Grund");
 
     p += F("</table></div>"
            "<h2>Fler inställningar</h2><div class=card><form method=POST action=/settings>"
@@ -578,8 +666,10 @@ void handleStatus() {
     if (Telemetry::available()) {
         p += F("<label>Driftstatistik — vad som skickas syns under Felsökning</label>"
                "<select name=tele>");
-        opt("1", settings.telemetry,  "På — skickar hälsorapport var 6:e timme");
-        opt("0", !settings.telemetry, "Av");
+        const bool b = settings.telemetryBasic, x = settings.telemetryExtended;
+        opt("2", b && x,  "Utökad — hela hälsorapporten var 6:e timme");
+        opt("1", b && !x, "Grund — version, omstarter och uppdateringar en gång per dygn");
+        opt("0", !b,      "Av — skickar ingenting");
         p += F("</select>");
     }
     p += F("<label>Felsökningsläge — ta emot matchläge på /push</label>"
@@ -658,12 +748,17 @@ void handleSettings() {
         const long d = server.arg("idledwell").toInt();
         settings.idleDwellMin = (uint8_t)constrain(d, 1, 240);
     }
+    if (server.hasArg("cdform")) settings.countdown = server.hasArg("countdown");
     if (server.hasArg("leadmin"))
         settings.matchLeadMin = server.arg("leadmin").toInt() == 30 ? 30 : 15;
     if (server.hasArg("goaldly"))
         settings.goalDelayS =
             (uint8_t)constrain(server.arg("goaldly").toInt(), 0, GOAL_DELAY_MAX_S);
-    if (server.hasArg("tele")) settings.telemetry = server.arg("tele") == "1";
+    if (server.hasArg("tele")) {
+        const long lvl = server.arg("tele").toInt();
+        settings.telemetryBasic    = lvl >= 1;
+        settings.telemetryExtended = lvl >= 2;
+    }
     if (server.hasArg("lampname")) {
         String n = server.arg("lampname");
         n.trim();
@@ -689,8 +784,12 @@ void handleNetTest() {
 void handleTelemetrySend() {
     if (stationOnly()) return;
     // TLS-anropet tar en sekund eller mer — loopen skickar, sidan laddas om.
-    Telemetry::requestSend();
-    server.sendHeader("Location", "/debug");
+    // "Skicka till support" på statussidan skickar hela rapporten en gång,
+    // vad inställningen än säger; knappen på /debug följer inställningen.
+    const bool support = server.hasArg("support");
+    Telemetry::requestSend(support);
+    if (support) gSupportSent = true;
+    server.sendHeader("Location", support ? "/" : "/debug");
     server.send(303);
 }
 
@@ -736,6 +835,7 @@ const DemoButton kLightButtons[] = {
     {'o', "Övertid — dragkamp"},
     {'c', "Slutsignal, vinst — segerdans"},
     {'v', "Segerläget"},
+    {'n', "Matchdag — ljusshow som räknar ner (hela dagen på 90 s)"},
     {'a', "Intåg — grönt och gult som byter"},
     {'m', "Intåg — grön linje från mitten"},
 };

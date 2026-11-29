@@ -24,6 +24,7 @@ void Settings::load() {
     idleCycle       = prefs.getBool("idlecyc", false);
     idleSet         = prefs.getUChar("idleset", IDLE_SET_ALL);
     idleDwellMin    = prefs.getUChar("idledwell", IDLE_DWELL_DEFAULT_MIN);
+    countdown       = prefs.getBool("cntdown", true);
     victoryUntil    = prefs.getULong("victuntil", 0);
     victoryGame     = prefs.getULong("victgame", 0);
     ledStrip        = (LedStrip)prefs.getUChar("ledstrip", LED_STRIP_UNSET);
@@ -36,7 +37,8 @@ void Settings::load() {
     liveScoreAway   = prefs.getChar("livesa", -1);
     bootCount       = prefs.getULong("boots", 0);
     abnormalBoots   = prefs.getULong("badboots", 0);
-    telemetry       = prefs.getBool("tele", true);
+    telemetryBasic  = prefs.getBool("telebas", true);
+    telemetryExtended = prefs.getBool("tele", true);
     lampId          = prefs.getString("lampid", "");
     lampName        = prefs.getString("lampname", "");
 
@@ -71,6 +73,14 @@ void Settings::load() {
     if (legacy || newId) save();
 }
 
+String Settings::supportCode() const {
+    const uint64_t n = strtoull(lampId.c_str(), nullptr, 16) % 100000000ULL;
+    char buf[10];
+    snprintf(buf, sizeof(buf), "%04lu-%04lu", (unsigned long)(n / 10000),
+             (unsigned long)(n % 10000));
+    return buf;
+}
+
 void Settings::save() {
     prefs.begin(NS, /*readOnly=*/false);
     prefs.putString("ssid", wifiSsid);
@@ -89,11 +99,13 @@ void Settings::save() {
     prefs.putBool("idlecyc", idleCycle);
     prefs.putUChar("idleset", idleSet);
     prefs.putUChar("idledwell", idleDwellMin);
+    prefs.putBool("cntdown", countdown);
     prefs.putULong("victuntil", victoryUntil);
     prefs.putULong("victgame", victoryGame);
     prefs.putUChar("ledstrip", ledStrip);
     prefs.putUShort("ledcount", ledCount);
-    prefs.putBool("tele", telemetry);
+    prefs.putBool("telebas", telemetryBasic);
+    prefs.putBool("tele", telemetryExtended);
     prefs.putString("lampid", lampId);
     prefs.putString("lampname", lampName);
     prefs.end();

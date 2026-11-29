@@ -6,6 +6,8 @@
 //   GET  /v1/lampor                senaste läget per lampa        (ADMIN_TOKEN)
 //   GET  /v1/lampor/:id            rapporter och händelser        (ADMIN_TOKEN)
 //   GET  /v1/handelser             senaste händelserna, alla lampor (ADMIN_TOKEN)
+//   GET  /v1/veckobrev             förhandsvisa veckobrevet         (ADMIN_TOKEN)
+//   POST /v1/veckobrev             skicka veckobrevet nu            (ADMIN_TOKEN)
 //
 // Avsändarens IP-adress läses aldrig och sparas inte. Det enda som
 // identifierar en lampa är det slumpade ID:t och smeknamnet ägaren satt.
@@ -13,11 +15,14 @@
 import page from "./dashboard.html";
 import logo from "./logo.svg";
 import icon from "./icon.svg";
+import { mail, newLamp, weekly } from "./brev.js";
 
 const MAX_BODY = 8 * 1024;
-const MIN_GAP_S = 5 * 60;          // en lampa rapporterar var 6:e timme; tätare än så är fel
+const MIN_GAP_S = 5 * 60;          // en lampa rapporterar var 6:e timme eller dygn; tätare än så är fel
+const SUPPORT_GAP_S = 60;          // ...utom när ägaren tryckt "Skicka till support"
 const MAX_EVENTS = 32;
 const ID_RE = /^[0-9a-f]{16}$/;
+const WEEKLY_CRON = "41 5 * * 1";  // måndag 06:41/07:41 svensk tid, se wrangler.toml
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -28,7 +33,7 @@ const json = (data, status = 200) =>
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : null);
 const int = (v) => (Number.isFinite(v) ? Math.trunc(v) : null);
 
-async function report(request, env) {
+async function report(request, env, ctx) {
   if (request.headers.get("x-lovglod-key") !== env.LAMP_KEY) return json({ error: "nyckel" }, 401);
 
   const raw = await request.text();
@@ -36,11 +41,13 @@ async function report(request, env) {
 
   let r;
   try { r = JSON.parse(raw); } catch { return json({ error: "inte json" }, 400); }
-  if (r?.v !== 1 || !ID_RE.test(r.id ?? "")) return json({ error: "okänt format" }, 400);
+  // v1: före nivåerna, alltid hela rapporten. v2: lvl 1 = grund, 2 = utökad.
+  if ((r?.v !== 1 && r?.v !== 2) || !ID_RE.test(r.id ?? "")) return json({ error: "okänt format" }, 400);
 
   const now = Math.floor(Date.now() / 1000);
   const lamp = await env.DB.prepare("SELECT last_seen FROM lamps WHERE id = ?").bind(r.id).first();
-  if (lamp && now - lamp.last_seen < MIN_GAP_S) return json({ error: "för tätt" }, 429);
+  const gap = r.support === true ? SUPPORT_GAP_S : MIN_GAP_S;
+  if (lamp && now - lamp.last_seen < gap) return json({ error: "för tätt" }, 429);
 
   const ins = await env.DB.prepare(
     `INSERT INTO reports (lamp_id, received_at, fw, beta, up, boots, bad_boots, reset,
@@ -64,7 +71,14 @@ async function report(request, env) {
         "INSERT INTO events (lamp_id, report_id, at, type, detail) VALUES (?, ?, ?, ?, ?)"
       ).bind(r.id, reportId, at, str(e.type, 24), str(e.detail, 120));
     });
+  if (r.support === true) {
+    stmts.push(env.DB.prepare(
+      "INSERT INTO events (lamp_id, report_id, at, type, detail) VALUES (?, ?, ?, 'support', NULL)"
+    ).bind(r.id, reportId, now));
+  }
 
+  // En grundrapport har inget namn, och då tas det gamla bort: den som gått
+  // ner från utökad ska inte ligga kvar med smeknamnet.
   stmts.push(
     env.DB.prepare(
       `INSERT INTO lamps (id, name, fw, first_seen, last_seen, last_report)
@@ -73,6 +87,15 @@ async function report(request, env) {
     ).bind(r.id, str(r.name, 32), str(r.fw, 32), now, reportId)
   );
   await env.DB.batch(stmts);
+
+  // Första rapporten från ett okänt ID: säg till. Skickas efter svaret, så
+  // lampan väntar aldrig på ntfy eller mejlen.
+  if (!lamp) {
+    ctx.waitUntil(
+      env.DB.prepare("SELECT COUNT(*) AS n FROM lamps").first()
+        .then((c) => newLamp(env, r, c?.n ?? 1))
+    );
+  }
 
   const reply = { enabled: true };
   const interval = parseInt(env.INTERVAL_S, 10);
@@ -148,7 +171,8 @@ async function recentEvents(env) {
 async function lamps(env) {
   const { results } = await env.DB.prepare(
     `SELECT l.id, l.name, l.fw, l.first_seen, l.last_seen,
-            r.beta, r.up, r.boots, r.bad_boots, r.reset, r.heap, r.min_heap, r.rssi, r.shl_err, r.sse_re
+            r.beta, r.up, r.boots, r.bad_boots, r.reset, r.heap, r.min_heap, r.rssi, r.shl_err, r.sse_re,
+            COALESCE(json_extract(r.body, '$.lvl'), 2) AS lvl
        FROM lamps l LEFT JOIN reports r ON r.id = l.last_report
       ORDER BY l.last_seen DESC`
   ).all();
@@ -170,7 +194,7 @@ async function lampDetail(env, id) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
 
     if (pathname === "/" && request.method === "GET") return new Response(page, { headers: PAGE_HEADERS });
@@ -186,7 +210,14 @@ export default {
 
     if (pathname === "/v1/rapport") {
       if (request.method !== "POST") return json({ error: "POST" }, 405);
-      return report(request, env);
+      return report(request, env, ctx);
+    }
+
+    if (pathname === "/v1/veckobrev") {
+      if (!authorized(request, env)) return json({ error: "behörighet" }, 401);
+      const brev = await weekly(env);
+      if (request.method === "POST") return json({ skickat: await mail(env, brev), amne: brev.subject });
+      return new Response(brev.html, { headers: { ...PAGE_HEADERS, "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
     }
 
     if (pathname.startsWith("/v1/lampor")) {
@@ -198,7 +229,11 @@ export default {
     return json({ error: "finns inte" }, 404);
   },
 
-  async scheduled(_event, env) {
+  async scheduled(event, env) {
+    if (event.cron === WEEKLY_CRON) {
+      await mail(env, await weekly(env));
+      return;
+    }
     const days = parseInt(env.RETENTION_DAYS, 10) || 365;
     const cutoff = Math.floor(Date.now() / 1000) - days * 86400;
     await env.DB.batch([

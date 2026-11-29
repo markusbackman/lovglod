@@ -25,10 +25,11 @@ uint8_t  gCount     = 0;
 uint32_t gDropped   = 0;              // händelser som föll ur en full kö
 bool     gStarted   = false;
 uint32_t gNextSend  = 0;
-uint32_t gInterval  = TELEMETRY_INTERVAL_MS;
+uint32_t gServerInterval = 0;         // ms, 0 = nivåns eget intervall
 bool     gServerOff = false;          // Worker:n bad oss vila till nästa omstart
 String   gStatus    = "Ingen rapport skickad än";
-bool     gForce     = false;          // "Skicka nu" på /debug
+bool     gForce     = false;          // "Skicka nu" på /debug eller statussidan
+bool     gForceFull = false;          // ...och då med hela rapporten, en gång
 bool     gCrashOff  = false;          // förra försöket kraschade lampan
 String   gLastCrash;                  // sparad i NVS, visas på /debug
 String   gLastTrace;                  // stegen i senaste försöket, med tider
@@ -93,10 +94,17 @@ const char *resetCode() {
     }
 }
 
-void build(JsonDocument &doc) {
-    doc["v"]        = 1;                           // schemaversion
+// Grunden räcker för att se att lampan lever och svara i telefon: version,
+// kanal, upptid, omstarter och hur uppdateringarna gått. Resten — namn,
+// signal, minne, inställningar, SHL-räknare och övriga händelser — följer
+// bara med i den utökade rapporten.
+bool isOtaEvent(const String &type) { return type.startsWith("ota_"); }
+
+void build(JsonDocument &doc, bool full, bool support = false) {
+    doc["v"]        = 2;                           // schemaversion
+    doc["lvl"]      = full ? 2 : 1;                // 1 = grund, 2 = utökad
+    if (support) doc["support"] = true;            // skickad med knappen för support
     doc["id"]       = settings.lampId;
-    if (settings.lampName.length()) doc["name"] = settings.lampName;
     doc["fw"]       = FW_VERSION;
     doc["beta"]     = settings.otaBeta;
     doc["t"]        = nowUtc();
@@ -104,25 +112,30 @@ void build(JsonDocument &doc) {
     doc["boots"]    = settings.bootCount;
     doc["badBoots"] = settings.abnormalBoots;
     doc["reset"]    = resetCode();
-    doc["heap"]     = ESP.getFreeHeap();
-    doc["minHeap"]  = ESP.getMinFreeHeap();
-    doc["ledStack"] = Leds::stackFree();
-    doc["rssi"]     = WiFi.RSSI();
-    doc["strip"]    = Leds::stripName(settings.ledStrip);
-    doc["leds"]     = settings.ledCount;
-    doc["bright"]   = settings.brightness;
-    doc["mode"]     = (uint8_t)settings.lampMode;
-    doc["goalDelay"]= settings.goalDelayS;
-    doc["idleFx"]   = (uint8_t)settings.idleFx;
-    doc["idleCycle"]= settings.idleCycle;
-    // Räknare sedan start, inte sedan förra rapporten: då tål de att en
-    // rapport tappas, och servern räknar ut skillnaden själv.
-    doc["shlErr"]   = Shl::httpErrors();
-    doc["sseRe"]    = Shl::sseReconnects();
-    if (gDropped) doc["dropped"] = gDropped;
+
+    if (full) {
+        if (settings.lampName.length()) doc["name"] = settings.lampName;
+        doc["heap"]     = ESP.getFreeHeap();
+        doc["minHeap"]  = ESP.getMinFreeHeap();
+        doc["ledStack"] = Leds::stackFree();
+        doc["rssi"]     = WiFi.RSSI();
+        doc["strip"]    = Leds::stripName(settings.ledStrip);
+        doc["leds"]     = settings.ledCount;
+        doc["bright"]   = settings.brightness;
+        doc["mode"]     = (uint8_t)settings.lampMode;
+        doc["goalDelay"]= settings.goalDelayS;
+        doc["idleFx"]   = (uint8_t)settings.idleFx;
+        doc["idleCycle"]= settings.idleCycle;
+        // Räknare sedan start, inte sedan förra rapporten: då tål de att en
+        // rapport tappas, och servern räknar ut skillnaden själv.
+        doc["shlErr"]   = Shl::httpErrors();
+        doc["sseRe"]    = Shl::sseReconnects();
+        if (gDropped) doc["dropped"] = gDropped;
+    }
 
     JsonArray ev = doc["events"].to<JsonArray>();
     for (uint8_t i = 0; i < gCount; i++) {
+        if (!full && !isOtaEvent(gQueue[i].type)) continue;
         JsonObject e = ev.add<JsonObject>();
         e["type"] = gQueue[i].type;
         e["t"]    = gQueue[i].t;
@@ -140,7 +153,7 @@ void applyReply(const String &body) {
     if (doc["interval"].is<uint32_t>()) {
         const uint32_t s = constrain(doc["interval"].as<uint32_t>(),
                                      TELEMETRY_MIN_S, TELEMETRY_MAX_S);
-        gInterval = s * 1000UL;
+        gServerInterval = s * 1000UL;
     }
 }
 
@@ -194,9 +207,16 @@ bool preflight(uint32_t &t0) {
     return true;
 }
 
-bool send() {
+// Utökad var 6:e timme, grunden en gång per dygn. Worker:n kan sätta ett eget
+// intervall för båda.
+uint32_t interval() {
+    if (gServerInterval) return gServerInterval;
+    return settings.telemetryExtended ? TELEMETRY_INTERVAL_MS : TELEMETRY_BASIC_INTERVAL_MS;
+}
+
+bool send(bool full, bool support = false) {
     JsonDocument doc;
-    build(doc);
+    build(doc, full, support);
     String body;
     serializeJson(doc, body);
 
@@ -243,7 +263,7 @@ bool send() {
     }
 
     applyReply(reply);
-    if (gLastCrash.length()) {
+    if (full && gLastCrash.length()) {
         // Kraschen följde med som händelse i den här rapporten.
         Preferences p;
         p.begin("tele", false);
@@ -296,7 +316,10 @@ void checkCrashedInSend() {
     }
 }
 
-void requestSend() { gForce = true; }
+void requestSend(bool full) {
+    gForce     = true;
+    gForceFull = gForceFull || full;
+}
 
 void event(const char *type, const String &detail) {
     if (gCount == TELEMETRY_QUEUE_MAX) {
@@ -308,20 +331,27 @@ void event(const char *type, const String &detail) {
 }
 
 void loop(bool inLiveWindow) {
-    if (!available() || !settings.telemetry) return;
+    if (!available()) return;
 
-    // Knappen på /debug går före allt annat: matchfönster, serverns paus och
-    // avstängningen efter en krasch. Den som trycker vill se vad som händer.
+    // Knapparna går före allt annat: matchfönster, serverns paus, avstängningen
+    // efter en krasch och inställningen. Den som trycker på "Skicka till
+    // support" har sagt ja till just den rapporten, hel, även om statistiken
+    // annars är av eller bara grunden.
     if (gForce) {
+        const bool full    = gForceFull || settings.telemetryExtended;
+        const bool support = gForceFull;
         gForce     = false;
+        gForceFull = false;
+        if (!support && !settings.telemetryBasic) return;
         gStarted   = true;
         gCrashOff  = false;
-        const bool ok = send();
-        gNextSend  = millis() + (ok ? gInterval : TELEMETRY_RETRY_MS);
+        const bool ok = send(full, support);
+        gNextSend  = millis() + (ok ? interval() : TELEMETRY_RETRY_MS);
         Serial.printf("[tele] %s — %s\n", gStatus.c_str(), gLastTrace.c_str());
         return;
     }
 
+    if (!settings.telemetryBasic) return;
     if (gServerOff || gCrashOff) return;
 
     if (!gStarted) {
@@ -332,14 +362,14 @@ void loop(bool inLiveWindow) {
     if ((int32_t)(millis() - gNextSend) < 0) return;
     if (inLiveWindow) return;         // väntar in slutsignalen, och tar då kön med sig
 
-    const bool ok = send();
-    gNextSend = millis() + (ok ? gInterval : TELEMETRY_RETRY_MS);
+    const bool ok = send(settings.telemetryExtended);
+    gNextSend = millis() + (ok ? interval() : TELEMETRY_RETRY_MS);
     Serial.printf("[tele] %s — %s\n", gStatus.c_str(), gLastTrace.c_str());
 }
 
 String preview() {
     JsonDocument doc;
-    build(doc);
+    build(doc, settings.telemetryExtended);
     String out;
     serializeJsonPretty(doc, out);
     return out;
@@ -350,7 +380,7 @@ const String &statusText() {
     static const String none    = "Ingen mottagare inbyggd i den här firmwaren";
     static const String paused  = "Pausad av servern till nästa omstart";
     if (!available())       return none;
-    if (!settings.telemetry) return off;
+    if (!settings.telemetryBasic) return off;
     if (gServerOff)          return paused;
     if (gCrashOff) {
         static String crashed;

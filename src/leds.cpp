@@ -592,6 +592,76 @@ void drawWalkonLine(uint32_t since) {
     }
 }
 
+// ── Nedräkningen på matchdagen — ljusshowen ─────────────────────────────────
+// Se COUNTDOWN_S i config.h. Listen börjar och slutar vid lövets spets, så
+// läktaren fylls från båda ändarna mot mitten — upp längs båda kanterna mot
+// toppen. Det tända är tiden som gått, det mörka tiden kvar. Strålkastarna
+// sveper fram och tillbaka över hela lövet, och sista kvarten blixtrar allt i
+// takt. Svepen och blixtarna går på fasackumulatorer, så takten kan öka utan
+// att strålkastarna hoppar.
+float    gCdLeft  = COUNTDOWN_S;     // sekunder kvar när gCdAt sattes
+uint32_t gCdAt    = 0;
+float    gCdBeam[COUNTDOWN_BEAMS];   // varje strålkastares fas, radianer
+float    gCdFlash = 0;               // blixtarnas fas, varv
+
+// 0 långt före, 1 vid intåget. Tre raka steg, se config.h.
+float countdownHeat(float left) {
+    if (left >= 3600) return 0.45f * clampf(1 - (left - 3600) / (COUNTDOWN_S - 3600.0f));
+    if (left >= 900)  return lerpf(0.75f, 0.45f, (left - 900) / 2700.0f);
+    return lerpf(1.0f, 0.75f, clampf((left - WALKON_START_S) / (900.0f - WALKON_START_S)));
+}
+
+void drawCountdown(float dt) {
+    const float left = gCdLeft - (millis() - gCdAt) / 1000.0f;
+    const float h    = countdownHeat(left);
+    const float done = clampf(1 - (left - WALKON_START_S) / (float)(COUNTDOWN_S - WALKON_START_S));
+
+    // Läktaren: halva listen per kanal, räknat från spetsen.
+    const float side = gCount / 2.0f;
+    const float L    = done * side;
+    const float base = 55 + 50 * h;
+    const CRGB  green = lovGreen(255), yellow = gold(255);
+    for (uint16_t i = 0; i < gCount; i++) {
+        const float k = (float)std::min<uint16_t>(i, gCount - 1 - i);
+        const CRGB  c = blend(green, yellow, (uint8_t)(clampf(k / std::max(1.0f, side - 1)) * 255));
+        const float lit = clampf(L - k);            // 1 tänd, 0 mörk, däremellan fronten
+        leds[i] = lit > 0 ? level(c, base * lit) : lovGreen(7);
+        if (lit > 0 && lit < 1) leds[i] += lovGreen((uint8_t)(7 * (1 - lit)));
+    }
+
+    // Strålkastarna. Bredden är räknad för 30 dioder och skalas med listen.
+    const uint8_t beams = 1 + (uint8_t)(h * (COUNTDOWN_BEAMS - 0.01f));
+    const float   hz    = lerpf(COUNTDOWN_SWEEP_MIN, COUNTDOWN_SWEEP_MAX, powf(h, 0.9f));
+    const float   c     = (gCount - 1) / 2.0f;
+    const float   reach = gCount / 2.0f + 2;
+    const float   w     = lerpf(2.6f, 1.8f, h) * gCount / 30.0f;
+    const float   v     = lerpf(150, 230, h);
+    for (uint8_t b = 0; b < COUNTDOWN_BEAMS; b++) {
+        gCdBeam[b] += hz * (1 + b * 0.23f) * dt * 2 * PI;
+        if (gCdBeam[b] > 2 * PI) gCdBeam[b] -= 2 * PI;
+        if (b >= beams) continue;
+        const float pos = c + sinf(gCdBeam[b] + b * 2.1f) * reach * (b & 1 ? -1 : 1);
+        const CRGB col = b % 3 == 1 ? green : b % 3 == 2 ? yellow : CRGB(SPARKLE_R, SPARKLE_G, SPARKLE_B);
+        splat(leds, pos, col, v, w);
+    }
+
+    // Sista kvarten: hela listen blixtrar i takt, allt tätare.
+    if (left < COUNTDOWN_FLASH_S) {
+        const float bpm = lerpf(COUNTDOWN_FLASH_BPM_MIN, COUNTDOWN_FLASH_BPM_MAX,
+                                clampf((COUNTDOWN_FLASH_S - left) / (COUNTDOWN_FLASH_S - WALKON_START_S)));
+        gCdFlash += bpm / 60.0f * dt;
+        gCdFlash -= floorf(gCdFlash);
+        if (gCdFlash < 0.08f) {
+            const CRGB f = CRGB(SPARKLE_R, SPARKLE_G, SPARKLE_B).nscale8((uint8_t)(160 * (1 - gCdFlash / 0.08f)));
+            for (uint16_t i = 0; i < gCount; i++) leds[i] += f;
+        }
+    }
+
+    // Gnistor de sista timmarna, tätare mot slutet.
+    spawnSparkles(h < 0.4f ? 0 : (h - 0.4f) * 14, dt);
+    updateSparkles();
+}
+
 // ── Ljuset mellan matcher ───────────────────────────────────────────────────
 // Det standby ritar. Antingen en vald effekt, eller en växling mellan flera där
 // den gamla tonas över i den nya i stället för att klippas. Övertoningen ritar
@@ -832,6 +902,7 @@ void renderFrame() {
         case LED_DANCE:      drawDance(dt);    break;
         case LED_WALKON_BLOCKS: drawWalkonBlocks(gModeSince); break;
         case LED_WALKON_LINE:   drawWalkonLine(gModeSince);   break;
+        case LED_COUNTDOWN:     drawCountdown(dt);            break;
 
         case LED_STANDBY:
         default:
@@ -961,6 +1032,7 @@ const char *modeName(LedMode m) {
         case LED_DANCE:        return "Segerdans — slutsignal, vi vann";
         case LED_WALKON_BLOCKS: return "Intåg — grönt och gult som byter";
         case LED_WALKON_LINE:   return "Intåg — grön linje från mitten";
+        case LED_COUNTDOWN:     return "Matchdag — ljusshow som räknar ner";
     }
     return "?";
 }
@@ -1077,6 +1149,12 @@ void sigh(uint32_t delayMs) {
 }
 
 void setMood(const MatchMood &m) { Guard g; gMood = m; }
+
+void setCountdown(int32_t secondsLeft) {
+    Guard g;
+    gCdLeft = secondsLeft;
+    gCdAt   = millis();
+}
 
 void dance() { Guard g; forceMode(LED_DANCE); }
 

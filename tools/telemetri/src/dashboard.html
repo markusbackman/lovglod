@@ -81,6 +81,9 @@ h2::before { content: ""; flex: none; width: 7px; height: 26px; background: var(
 .tbl .num { text-align: right; }
 .name { font-weight: 700; }
 .id { font: 12px ui-monospace, Menlo, monospace; color: var(--mut); }
+.code { font-weight: 700; font-variant-numeric: tabular-nums; }
+.find { display: block; width: 100%; max-width: 340px; box-sizing: border-box; margin: 0 0 12px; padding: 10px 12px;
+  font: inherit; border: 1px solid var(--mut); border-radius: 0; background: transparent; color: inherit; }
 .why { font-size: 13px; color: var(--ink-2); }
 .tag { display: inline-block; margin-left: 6px; padding: 1px 6px; font: 700 11px var(--body); letter-spacing: .06em;
   text-transform: uppercase; background: var(--gold); color: #000; }
@@ -188,6 +191,8 @@ details td { padding: 2px 12px 2px 0; font-variant-numeric: tabular-nums; }
     <div class="tiles" id="tiles"></div>
 
     <h2>Lamporna</h2>
+    <input class="find" id="find" type="search" inputmode="search" autocomplete="off"
+           placeholder="Sök kod, namn eller ID — t.ex. 4821-3907" aria-label="Sök lampa">
     <div class="card scroll">
       <table class="tbl" id="lamps">
         <thead><tr>
@@ -197,6 +202,7 @@ details td { padding: 2px 12px 2px 0; font-variant-numeric: tabular-nums; }
         </tr></thead>
         <tbody></tbody>
       </table>
+      <p class="empty" id="noMatch" hidden>Ingen lampa matchar sökningen.</p>
       <p class="empty" id="noLamps" hidden>Ingen lampa har hört av sig än. Den första rapporten kommer fem minuter efter att en lampa startat med v1.3.0 eller senare.</p>
     </div>
 
@@ -229,7 +235,9 @@ details td { padding: 2px 12px 2px 0; font-variant-numeric: tabular-nums; }
 
 <script>
 "use strict";
-const SILENT_S = 12 * 3600;              // lampan rapporterar var 6:e timme; två missade = tyst
+// Två missade rapporter = tyst. Utökad rapporterar var 6:e timme, grunden en gång per dygn.
+const SILENT_S = { 1: 48 * 3600, 2: 12 * 3600 };
+const silentAfter = (l) => SILENT_S[l.lvl] ?? SILENT_S[2];
 const WEAK_RSSI = -80;
 const LOW_HEAP = 30 * 1024;
 const BAD_RESETS = new Set(["brownout", "panic", "int_wdt", "task_wdt", "wdt"]);
@@ -240,9 +248,9 @@ const RESET_SV = {
 };
 const EVENT_SV = {
   boot: "Startade", ota_ok: "Ny firmware kvitterad", ota_fail: "Uppdatering misslyckades",
-  ota_rollback: "Firmware rullades tillbaka",
+  ota_rollback: "Firmware rullades tillbaka", support: "Skickade status till support",
 };
-const EVENT_KIND = { ota_ok: "good", ota_fail: "warn", ota_rollback: "crit", boot: "info" };
+const EVENT_KIND = { ota_ok: "good", ota_fail: "warn", ota_rollback: "crit", boot: "info", support: "info" };
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -270,7 +278,14 @@ function uptime(s) {
 const dateTime = (t) => new Date(t * 1000).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
 const shortDate = (t) => new Date(t * 1000).toLocaleDateString("sv-SE", { day: "numeric", month: "short" }).replace(/\.$/, "");
 const kB = (b) => (b == null ? "–" : `${Math.round(b / 1024)} kB`);
-const lampName = (l) => l.name || `Lampa ${l.id.slice(0, 4)}`;
+// Lampans kod för support, samma som lampan själv visar på statussidan
+// (Settings::supportCode): lampId som tal, modulo 10^8, som "4821-3907".
+function supportCode(id) {
+  const n = String(BigInt(`0x${id}`) % 100000000n).padStart(8, "0");
+  return `${n.slice(0, 4)}-${n.slice(4)}`;
+}
+const lampName = (l) => l.name || `Lampa ${supportCode(l.id)}`;
+const digits = (s) => s.replace(/\D/g, "");
 
 // Status bärs alltid av ikon + ord, aldrig av färgen ensam.
 const ICONS = {
@@ -289,7 +304,7 @@ function icon(kind) {
 const badge = (h) => el("span", { class: "st" }, icon(h.kind), h.label);
 
 function health(l) {
-  if (now() - l.last_seen > SILENT_S) return { kind: "crit", label: "Tyst", why: [`Inte hörd ${ago(l.last_seen)}`] };
+  if (now() - l.last_seen > silentAfter(l)) return { kind: "crit", label: "Tyst", why: [`Inte hörd ${ago(l.last_seen)}`] };
   const why = [];
   if (l.bad_boots > 0) why.push(`${l.bad_boots} onormala omstarter i följd`);
   if (BAD_RESETS.has(l.reset)) why.push(`Senaste omstart: ${RESET_SV[l.reset]}`);
@@ -348,26 +363,38 @@ function renderTiles() {
     el("div", { class: "tile" + (hero ? " hero" : "") }, el("div", { class: "k", text: k }),
        el("div", { class: "v", text: String(v) }), el("div", { class: "s", text: s }));
   $("tiles").replaceChildren(
-    tile("Lampor", lamps.length, "totalt i flottan", true),
+    tile("Lampor", lamps.length,
+         lamps.length ? `${lamps.filter((l) => l.lvl !== 1).length} med utökad statistik` : "totalt i flottan", true),
     tile("Hörda senaste dygnet", day, lamps.length ? `av ${lamps.length}` : "–"),
-    tile("Tysta", silent, "inte hörda på 12 h"),
+    tile("Tysta", silent, "två rapporter missade"),
     tile("Värda en titt", warn, "omstarter, signal eller minne"),
   );
 }
+
+$("find").addEventListener("input", () => renderLamps());
 
 function renderLamps() {
   const tbody = $("lamps").querySelector("tbody");
   $("noLamps").hidden = lamps.length > 0;
   $("lamps").hidden = lamps.length === 0;
   const order = { crit: 0, warn: 1, good: 2 };
-  const rows = lamps.map((l) => ({ l, h: health(l) }))
+  // Sökrutan: siffror letar i koden (med eller utan bindestreck), allt annat
+  // i namnet och ID:t.
+  const q = $("find").value.trim().toLowerCase();
+  const hit = (l) => !q ||
+    (digits(q).length >= 3 && digits(supportCode(l.id)).includes(digits(q))) ||
+    (l.name ?? "").toLowerCase().includes(q) || l.id.includes(q);
+  const rows = lamps.filter(hit).map((l) => ({ l, h: health(l) }))
     .sort((a, b) => order[a.h.kind] - order[b.h.kind] || b.l.last_seen - a.l.last_seen);
 
+  $("noMatch").hidden = !lamps.length || rows.length > 0;
   tbody.replaceChildren(...rows.map(({ l, h }) => {
-    const tr = el("tr", { tabindex: "0", "aria-selected": String(l.id === selected) },
+    const tr = el("tr", { tabindex: "0", "data-id": l.id, "aria-selected": String(l.id === selected) },
       el("td", {}, badge(h), h.why.length ? el("div", { class: "why", text: h.why.join(" · ") }) : null),
-      el("td", {}, el("div", { class: "name", text: lampName(l) }), el("div", { class: "id", text: l.id })),
-      el("td", {}, l.fw ?? "–", l.beta ? el("span", { class: "tag", text: "Beta" }) : null),
+      el("td", {}, el("div", { class: "name", text: lampName(l) }),
+        el("div", { class: "id" }, el("span", { class: "code", text: supportCode(l.id) }), ` · ${l.id}`)),
+      el("td", {}, l.fw ?? "–", l.beta ? el("span", { class: "tag", text: "Beta" }) : null,
+        l.lvl === 1 ? el("span", { class: "tag", text: "Grund", title: "Bara grundstatistik: version, omstarter, uppdateringar" }) : null),
       el("td", { text: ago(l.last_seen) }),
       el("td", { class: "num hide-sm", text: uptime(l.up) }),
       el("td", { class: "num hide-sm", text: l.rssi != null ? `${l.rssi} dBm` : "–" }),
@@ -401,7 +428,7 @@ function renderEvents(list, events, withLamp) {
   if (!events.length) return list.replaceChildren(el("li", {}, el("span"), el("p", { class: "empty", text: "Inga händelser än." })));
   list.replaceChildren(...events.map((e) => {
     const what = EVENT_SV[e.type] ?? e.type;
-    const who = withLamp ? (e.name || `Lampa ${e.lamp_id.slice(0, 4)}`) + " · " : "";
+    const who = withLamp ? (e.name || `Lampa ${supportCode(e.lamp_id)}`) + " · " : "";
     return el("li", {}, icon(EVENT_KIND[e.type] ?? "info"),
       el("div", {},
         el("div", {}, el("b", { text: what }), e.detail ? ` ${e.detail}` : ""),
@@ -414,13 +441,13 @@ async function openLamp(id, scroll) {
   selected = id;
   try { sessionStorage.setItem("lampa", id); } catch {}
   for (const tr of $("lamps").querySelectorAll("tbody tr"))
-    tr.setAttribute("aria-selected", String(tr.querySelector(".id")?.textContent === id));
+    tr.setAttribute("aria-selected", String(tr.dataset.id === id));
   const l = lamps.find((x) => x.id === id);
   if (!l) return;
   const h = health(l);
   $("detail").hidden = false;
   $("dName").textContent = lampName(l);
-  $("dId").textContent = l.id;
+  $("dId").textContent = `Kod ${supportCode(l.id)} · ${l.id}`;
   $("dStatus").replaceChildren(badge(h));
   const fact = (k, v) => el("div", {}, el("div", { class: "k", text: k }), el("div", { class: "v", text: v }));
   $("dFacts").replaceChildren(

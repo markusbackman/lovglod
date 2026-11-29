@@ -121,6 +121,7 @@ static const DemoItem kDemo[] = {
     {'p', "paus (timglas, en minut)",      LED_INTERMISSION, false, 0, 0},
     {'o', "övertid (dragkamp)",            LED_OVERTIME,     false, 0, 0},
     {'c', "slutsignal, vinst (segerdans)", LED_DANCE,        false, 0, 0},
+    {'n', "matchdag, ljusshow (hela dagen på 90 s)", LED_COUNTDOWN, false, 0, 0},
     {'a', "intåg, grönt och gult som byter", LED_WALKON_BLOCKS, false, 0, 0},
     {'m', "intåg, grön linje från mitten", LED_WALKON_LINE,  false, 0, 0},
 };
@@ -207,6 +208,13 @@ static void demoLoop() {
         MatchMood mm;
         mm.pressure = (int8_t)(sinf(millis() / 4000.0f) * 80);
         Leds::setMood(mm);
+    }
+
+    // Nedräkningen: hela matchdagen, från COUNTDOWN_S före till intåget, på
+    // COUNTDOWN_DEMO_MS. Börjar om när den nått intåget.
+    if (m == LED_COUNTDOWN) {
+        const float f = ((millis() - gDemoTick) % COUNTDOWN_DEMO_MS) / (float)COUNTDOWN_DEMO_MS;
+        Leds::setCountdown((int32_t)(COUNTDOWN_S - f * (COUNTDOWN_S - WALKON_START_S)));
     }
 
     if ((m == LED_WORKING || m == LED_UPDATING) && millis() - gDemoTick > 400) {
@@ -790,6 +798,32 @@ static bool walkonMode(const LiveInfo &li, LedMode &out) {
     return true;
 }
 
+// ── Nedräkningen ────────────────────────────────────────────────────────────
+// Ljusshowen på matchdagen, från COUNTDOWN_S före planerad start fram till
+// intåget. Se COUNTDOWN_S i config.h. Sekunder kvar i `left`.
+//
+// Inne i matchfönstret gäller samma vakt som för intåget: går matchklockan
+// redan är matchen igång, oavsett vad tidtabellen säger. Utanför fönstret är
+// strömmens matchläge förra matchens och säger ingenting.
+static bool pushActive();
+
+static bool countdownActive(int32_t &left) {
+    if (!settings.countdown || !gNext.valid || !gTimeSynced || pushActive()) return false;
+    left = (int32_t)(gNext.startUtc - time(nullptr));
+    if (left <= WALKON_START_S || left > COUNTDOWN_S) return false;
+    if (gInLiveWindow) {
+        const LiveInfo &li = Shl::liveInfo();
+        if (li.hasClock && li.elapsedS > 0) return false;
+    }
+    return true;
+}
+
+static String countdownText(int32_t left) {
+    const int32_t h = left / 3600, m = left % 3600 / 60;
+    return "Matchdag — " + (h ? String(h) + " h " + String(m) + " min" : String(m) + " min") +
+           " kvar till nedsläpp";
+}
+
 // Vilket läge listen ska stå i under matchfönstret, och stämningen till det.
 static LedMode serviceMood() {
     drainShownScore();
@@ -891,6 +925,7 @@ static const char *moodStateText(LedMode m) {
         case LED_STANDBY:      return "Matchen slut";
         case LED_WALKON_BLOCKS:
         case LED_WALKON_LINE:  return "Intåg";
+        case LED_COUNTDOWN:    return "Matchdag — nedräkning";
         default:               return "Match pågår";
     }
 }
@@ -1209,10 +1244,17 @@ static void goOnline() {
 // Obs att en brownout på ESP32 syns som SW_CPU_RESET i ROM-loggen — avbrottet
 // skriver ut sin varning och gör en mjuk omstart. ESP-IDF lämnar dock en hint
 // efter sig, så esp_reset_reason() svarar ändå ESP_RST_BROWNOUT.
+// Överlever en mjuk omstart men inte ett strömavbrott: sätts precis före den
+// nattliga omstarten, så att statussidan kan säga vilken omstart från koden
+// det var. Läses och nollas i setup().
+#define NIGHTLY_MARK 0x4E415454u                      // "NATT"
+static RTC_NOINIT_ATTR uint32_t rtcNightlyMark;
+static bool gNightlyBoot = false;
+
 static const char *resetReasonText() {
     switch (esp_reset_reason()) {
         case ESP_RST_POWERON:   return "strömpåslag";
-        case ESP_RST_SW:        return "omstart från koden";
+        case ESP_RST_SW:        return gNightlyBoot ? "nattlig omstart" : "omstart från koden";
         case ESP_RST_BROWNOUT:  return "BROWNOUT — matningen sviktade";
         case ESP_RST_PANIC:     return "KRASCH — undantag i koden";
         case ESP_RST_INT_WDT:   return "WATCHDOG — avbrott blockerat";
@@ -1299,6 +1341,44 @@ static void serviceOtaValidation() {
     ESP.restart();
 }
 
+// ── Nattlig omstart ─────────────────────────────────────────────────────────
+// En gång per natt, så att en lampa som stått i veckor börjar om med ren heap
+// och färska anslutningar. Se NIGHTLY_* i config.h.
+
+// Lampans egen minut efter midnatt, NIGHTLY_START_MIN till NIGHTLY_END_MIN − 1.
+// MAC-adressen blandas först: lampor från samma tillverkningsomgång har nästan
+// samma adress, och rest direkt på den låga delen hade samlat dem på ett fåtal
+// minuter.
+static uint16_t nightlyMinute() {
+    uint64_t x = ESP.getEfuseMac();
+    x ^= x >> 33;  x *= 0xff51afd7ed558ccdULL;
+    x ^= x >> 33;  x *= 0xc4ceb9fe1a85ec53ULL;
+    x ^= x >> 33;
+    return NIGHTLY_START_MIN + (uint16_t)(x % (NIGHTLY_END_MIN - NIGHTLY_START_MIN));
+}
+
+static void serviceNightlyRestart() {
+    if (!gTimeSynced || millis() < NIGHTLY_MIN_UPTIME_MS) return;
+    // Aldrig mitt i en match, och aldrig medan en ny firmware är på prov — en
+    // omstart innan den kvitterats får bootloadern att rulla tillbaka den.
+    if (gInLiveWindow || pushActive() || gOtaOnTrial) return;
+    if (Leds::mode() == LED_GOAL || Leds::mode() == LED_DANCE ||
+        Leds::mode() == LED_UPDATING || Leds::pendingGoals()) return;
+
+    const time_t t = time(nullptr);
+    struct tm lt;
+    localtime_r(&t, &lt);
+    const int min = lt.tm_hour * 60 + lt.tm_min;
+    if (min < nightlyMinute() || min >= NIGHTLY_END_MIN) return;
+
+    Serial.printf("[natt] nattlig omstart, %02d:%02d (upptid %lu h)\n", lt.tm_hour,
+                  lt.tm_min, (unsigned long)(millis() / 3600000UL));
+    Shl::sseStop();
+    rtcNightlyMark = NIGHTLY_MARK;
+    delay(200);
+    ESP.restart();
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 void setup() {
 #ifdef LIVE_TRACE
@@ -1311,7 +1391,15 @@ void setup() {
     Serial.println("\n\n== LövGlöd v" FW_VERSION " ==");
     printSerialHelp();
 
+    gNightlyBoot   = esp_reset_reason() == ESP_RST_SW && rtcNightlyMark == NIGHTLY_MARK;
+    rtcNightlyMark = 0;
     status.resetReason   = resetReasonText();
+    {
+        char hm[6];
+        const uint16_t nm = nightlyMinute();
+        snprintf(hm, sizeof(hm), "%02u:%02u", nm / 60, nm % 60);
+        status.nightlyAt = hm;
+    }
     status.resetAbnormal = resetWasAbnormal();
     Serial.printf("[boot] föregående omstart: %s\n", status.resetReason.c_str());
 
@@ -1327,6 +1415,7 @@ void setup() {
     settings.noteBoot(esp_reset_reason() == ESP_RST_POWERON, status.resetAbnormal);
     Serial.printf("[boot] start nr %lu, %lu onormala omstarter sedan strömpåslag\n",
                   (unsigned long)settings.bootCount, (unsigned long)settings.abnormalBoots);
+    Serial.printf("[boot] lampans kod: %s\n", settings.supportCode().c_str());
     Telemetry::event("boot");
     Telemetry::checkCrashedInSend();
     checkRollbackState();
@@ -1428,6 +1517,7 @@ void loop() {
             }
 
             serviceTimeSync();
+            serviceNightlyRestart();
 
             if (Portal::pushPending()) {
                 applyPush(Portal::takePush());
@@ -1521,16 +1611,32 @@ void loop() {
                     // Vanlig push styr bara ställningen; en uppspelning bär
                     // matchläget också och får hela matchljuset.
                     LedMode m = pushActive() && !gPushReplay ? LED_LIVE : serviceMood();
+                    // Före nedsläpp: nedräkningen fram till intåget. Bara i
+                    // stället för matchglöden — paus och övertid betyder att
+                    // matchen redan går.
+                    int32_t left = 0;
+                    const bool countdown = m == LED_LIVE && countdownActive(left);
+                    if (countdown) {
+                        m = LED_COUNTDOWN;
+                        Leds::setCountdown(left);
+                    }
                     // Intåget hör till riktiga matcher, inte till en uppspelning
                     // eller mockserverns push.
                     if (!pushActive()) walkonMode(Shl::liveInfo(), m);
                     Leds::setModeIfIdle(m);
-                    status.state = moodStateText(m);
+                    status.state = m == LED_COUNTDOWN ? countdownText(left) : String(moodStateText(m));
                     if (m == LED_LIVE && gMoodI >= MOOD_THRESHOLD)
                         status.state += " · slutspurt " + String((int)(gMoodI * 100)) + " %";
                 } else {
-                    Leds::setModeIfIdle(LED_STANDBY);
-                    status.state = "Standby";
+                    int32_t left = 0;
+                    if (countdownActive(left)) {
+                        Leds::setCountdown(left);
+                        Leds::setModeIfIdle(LED_COUNTDOWN);
+                        status.state = countdownText(left);
+                    } else {
+                        Leds::setModeIfIdle(LED_STANDBY);
+                        status.state = "Standby";
+                    }
                 }
             }
 

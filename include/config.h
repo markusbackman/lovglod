@@ -12,6 +12,21 @@
 #endif
 #define DEVICE_HOSTNAME "lovglod"
 
+// Mottagare för "Mejla support" på statussidan, i två delar: det före och det
+// efter snabel-a:t. Adressen står aldrig hel, varken här, i binären eller på
+// sidan — statussidan skickar delarna baklänges och sätter ihop dem i
+// webbläsaren, så att ingen skrapa hittar den som text. "+lovglod" är Gmails
+// plusadressering: mejlet hamnar i samma inkorg men går att filtrera på
+// mottagaren. Tomma: mejlet öppnas utan mottagare.
+// Kom igång-sidan på webbplatsen: anslutning, statussidan, ljuset och
+// felsökning. Statussidan länkar dit från rutan Hjälp.
+#define GUIDE_URL "https://markusbackman.github.io/lovglod/anvand.html"
+
+#ifndef SUPPORT_MAIL_USER
+#define SUPPORT_MAIL_USER  "markus.b.backman+lovglod"
+#define SUPPORT_MAIL_HOST  "gmail.com"
+#endif
+
 // ─────────────────────────────────────────────────────────────
 //  LED-hårdvara
 // ─────────────────────────────────────────────────────────────
@@ -374,6 +389,24 @@
 #define WALKON_LINE_FADE_MS 500
 #define WALKON_LINE_GAP_MS  400
 
+// Nedräkningen på matchdagen — ljusshowen. Från COUNTDOWN_S före planerad
+// start fram till intåget: läktaren fylls från spetsen upp längs båda
+// kanterna, så det som är tänt är tiden som gått och det mörka tiden kvar. På
+// 30 dioder är det 24 minuter per diod och sida. Ovanpå sveper strålkastare,
+// en till att börja med och upp till COUNTDOWN_BEAMS, allt fortare. Sista
+// kvarten blixtrar hela listen i takt, allt tätare. Går att slå av på
+// statussidan. Intensiteten följer en kurva i tre raka steg: 0 vid
+// COUNTDOWN_S, 45 % en timme före, 75 % en kvart före och full vid intåget.
+#define COUNTDOWN_S         (6L * 60 * 60)
+#define COUNTDOWN_BEAMS     5
+#define COUNTDOWN_SWEEP_MIN 0.05f        // svep per sekund, lugnast
+#define COUNTDOWN_SWEEP_MAX 0.45f        // och fortast, vid intåget
+#define COUNTDOWN_FLASH_S   900          // blixtarna börjar en kvart före
+#define COUNTDOWN_FLASH_BPM_MIN 30
+#define COUNTDOWN_FLASH_BPM_MAX 150
+// I demoläget spelas hela dagen upp på så här lång tid, om och om igen.
+#define COUNTDOWN_DEMO_MS   90000UL
+
 // Demoläget (seriemonitorn och /ljus) släpper av sig självt efter så här lång
 // tid utan ny tangent. Medan det står på hämtar lampan ingen matchdata.
 #define DEMO_TIMEOUT_MS     (10UL * 60 * 1000)
@@ -462,6 +495,19 @@
 // (ESP_ERR_OTA_ROLLBACK_INVALID_STATE).
 #define OTA_VALIDATE_DEADLINE_MS (10UL * 60 * 1000)
 
+// Nattlig omstart: en gång per natt, mellan 00:00 och 05:00 svensk tid. Varje
+// lampa får sin egen minut ur MAC-adressen, så att inte alla lampor startar
+// om och hämtar spelschemat från SHL i samma ögonblick. Samma lampa får samma
+// minut varje natt.
+//
+// Kräver att lampan gått minst NIGHTLY_MIN_UPTIME_MS. Spärren är lika lång som
+// hela fönstret, så den kan aldrig starta om två gånger samma natt, och en
+// lampa som nyss kopplats in får vara. Hindras omstarten (matchfönster,
+// firmware på prov) görs den när hindret är borta, men bara före 05:00.
+#define NIGHTLY_START_MIN      0                      // 00:00
+#define NIGHTLY_END_MIN        (5 * 60)               // 05:00, ingen omstart efter
+#define NIGHTLY_MIN_UPTIME_MS  (5UL * 60 * 60 * 1000)
+
 // Matchfönster: när enheten anses vara "på matchdag/live".
 #define LIVE_WINDOW_PRE_MS  (15UL * 60 * 1000)     // öppna 15 min före nedsläpp
 #define LIVE_WINDOW_POST_MS (4UL * 60 * 60 * 1000) // stäng 4 h efter start
@@ -541,6 +587,7 @@
 // Worker:n kan svara med ett eget intervall, som då gäller tills nästa omstart.
 #define TELEMETRY_FIRST_MS    (5UL * 60 * 1000)
 #define TELEMETRY_INTERVAL_MS (6UL * 60 * 60 * 1000)
+#define TELEMETRY_BASIC_INTERVAL_MS (24UL * 60 * 60 * 1000)  // bara grunden
 #define TELEMETRY_RETRY_MS    (30UL * 60 * 1000)   // efter ett misslyckat försök
 #define TELEMETRY_MIN_S       (60UL * 60)          // golv för serverns intervall
 #define TELEMETRY_MAX_S       (48UL * 60 * 60)     // ...och tak

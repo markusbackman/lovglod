@@ -170,19 +170,56 @@ uppdatering nu*, en teknisk statustabell (WiFi-signal, minne, upptid,
 omstarter, firmware) och länken till *Felsökning*. Sparar man därinne öppnas
 sidan utfälld igen (`/?avancerat=1`).
 
+### Lampans kod
+
+Varje lampa har en kod på åtta siffror, till exempel `4821-3907`. Den står i
+statustabellen överst på statussidan, och stort i rutan **Hjälp** längre ner.
+Koden är bara siffror så att den går att läsa upp i telefon, och den pekar ut
+lampan i driftstatistiken även om ingen gett lampan ett namn. Den räknas fram
+ur lampans slumpade ID och ändras aldrig, inte heller av "Glöm WiFi" eller en
+uppdatering.
+
+I rutan **Hjälp** finns också en länk till [Kom igång](https://markusbackman.github.io/lovglod/anvand.html)
+på webbplatsen, med felsökningen. Knappen **Mejla support** öppnar ett mejl med koden i ämnesraden och lampans
+namn, firmware, läge, senaste omstart, upptid och WiFi-signal ifyllda. SSID och
+IP-adress är inte med. Mottagaren sätts med `SUPPORT_MAIL_USER` och
+`SUPPORT_MAIL_HOST` i `include/config.h`, delen före och efter snabel-a:t. Den
+står aldrig hel: statussidan sätter ihop den i webbläsaren, så att den inte går
+att skrapa. Det är en plusadress (`+lovglod`), så att supportmejlen går att
+filtrera. Utan JavaScript öppnas mejlet utan mottagare.
+
+### Nattlig omstart
+
+Lampan startar om sig själv en gång per natt, någon gång mellan 00:00 och
+05:00. Varje lampa har sin egen tid, räknad ur MAC-adressen, så att alla
+lampor inte startar om och hämtar spelschemat från SHL samtidigt. En och samma
+lampa startar om vid samma tid varje natt. Tiden står som *Nattlig omstart* i
+statustabellen under **Avancerat**, och efteråt står *nattlig omstart* som
+senaste omstart.
+
+Omstarten syns inte: listen visar inte uppstartsflödet, och är den släckt
+förblir den släckt. Den görs aldrig under en match eller medan en ny firmware
+är på prov, och inte heller om lampan varit igång kortare än fem timmar. Hindras
+den görs den när hindret är borta, men aldrig efter 05:00. Upptiden blir
+därför sällan längre än ett dygn.
+
 ### Driftstatistik
 
 Lampan skickar en liten hälsorapport till den som byggt den, fem minuter efter
-start och sedan var sjätte timme — aldrig under en match. Rapporten innehåller
-firmwareversion, upptid, antal omstarter och orsaken till den senaste, ledigt
-minne, WiFi-signal, listtyp och inställningar, samt händelser som
-uppdateringar och återrullningar. Den innehåller inte SSID, IP-adress eller
-MAC-adress; lampan identifieras av ett slumpat ID och **Lampans namn**, som
-ställs in bland de vanliga inställningarna och också står överst på
-statussidan.
+start och sedan regelbundet — aldrig under en match. Den finns i två nivåer:
 
-Rutan är förkryssad i setup-portalen, och inställningen går att slå av under
-**Avancerat** på statussidan. Under **Felsökning** visas nästa rapport tecken för tecken.
+- **Grund** — firmwareversion, kanal, upptid, antal omstarter och orsaken till
+  den senaste, och hur uppdateringarna gått. En gång per dygn. Ingår i
+  användarvillkoren och är alltid på, men går att slå av under **Avancerat**.
+- **Utökad** — allt i grunden, plus **Lampans namn**, ledigt minne,
+  WiFi-signal, listtyp och inställningar, och övriga händelser. Var sjätte
+  timme. Rutan är förkryssad i setup-portalen, och går att slå av där och
+  under **Avancerat**.
+
+Ingen av dem innehåller SSID, IP-adress eller MAC-adress; lampan identifieras
+av ett slumpat ID. Knappen **Skicka lampans status till support** under
+**Hjälp** på statussidan skickar en utökad rapport en gång, vilken nivå som än
+är vald. Under **Felsökning** visas nästa rapport tecken för tecken.
 Mottagaren beskrivs i [tools/telemetri](../tools/telemetri/README.md).
 
 ---

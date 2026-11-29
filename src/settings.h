@@ -36,6 +36,10 @@ struct Settings {
     uint8_t idleSet;          // bitar ur IdleFx
     uint8_t idleDwellMin;     // minuter per effekt i växlingen
 
+    // Ljusshowen som räknar ner på matchdagen, se COUNTDOWN_S i config.h.
+    // På från start; av betyder vanligt ljus fram till intåget.
+    bool    countdown;
+
     // Backoff: räknare för en version som inte går att installera.
     String  otaBadVersion;
     uint8_t otaBadCount;
@@ -69,13 +73,24 @@ struct Settings {
     int8_t   liveScoreHome;   // högsta ställning vi sett, -1 = ingen
     int8_t   liveScoreAway;
 
-    // Driftstatistik (telemetry.cpp). På från start, går att slå av i setup-
-    // portalen och på admin-sidan. lampId slumpas vid första starten och är
+    // Driftstatistik (telemetry.cpp), i två nivåer. Grunden — version, upptid,
+    // omstarter och uppdateringar, en gång per dygn — ingår i användarvillkoren
+    // och är på från start; den går bara att slå av under Avancerat. Den
+    // utökade rapporten var 6:e timme är förkryssad i setup-portalen och går
+    // att slå av där och på admin-sidan. NVS-nyckeln "tele" är densamma som
+    // förr, så en lampa som hade statistiken på får den utökade och en som
+    // slog av den får bara grunden. lampId slumpas vid första starten och är
     // det enda som identifierar lampan utåt — inte MAC, inte SSID. Det rörs
     // inte av "Glöm WiFi", så en lampa som byter nät är fortfarande samma lampa.
-    bool    telemetry;
+    bool    telemetryBasic;
+    bool    telemetryExtended;
     String  lampId;           // 16 hex-tecken
     String  lampName;         // valfritt smeknamn, t.ex. "Mamma"
+
+    // Lampans kod för support, "4821-3907": lampId som tal, modulo 10^8.
+    // Bara siffror, så att den går att läsa upp i telefon. Räknas fram ur
+    // lampId och sparas inte; driftstatistikens sida räknar fram samma kod.
+    String  supportCode() const;
 
     uint32_t bootCount;       // alla starter, sedan lampan först flashades
     uint32_t abnormalBoots;   // onormala omstarter sedan senaste strömpåslag
