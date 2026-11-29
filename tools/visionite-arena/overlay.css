@@ -1,0 +1,54 @@
+@font-face { font-family: Antonio; src: url(assets/fonts/Antonio-Variable.ttf); font-weight: 100 700; }
+@font-face { font-family: Barlow; src: url(assets/fonts/Barlow-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: Barlow; src: url(assets/fonts/Barlow-Bold.ttf); font-weight: 700; }
+:root { --green: #124734; --green-d: #0a2e22; --gold: #ffd000; --red: #f12d2d; }
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: Barlow, Arial, sans-serif; color: #fff; }
+#stage { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 100vw; height: 56.25vw; container-type: size; overflow: hidden; }
+#c { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#tv { position: absolute; inset: 0; pointer-events: none; font-size: 1.22cqw; overflow: hidden; }
+
+#bug { position: absolute; left: 3.2em; top: 2.4em; display: flex; height: 2.7em; box-shadow: 0 .3em 1.2em rgba(0,0,0,.45); }
+#bug .team { display: flex; align-items: center; gap: .55em; padding: 0 .7em; font-family: Antonio; font-weight: 700; }
+#bug .home { background: var(--green); color: #fff; }
+#bug .away { background: #f5b316; color: #141414; }
+#bug img, #bug .crest canvas { height: 2em; width: 2em; display: block; }
+#bug .abbr { font-size: 1.45em; letter-spacing: .04em; }
+#bug .score { font-size: 1.9em; min-width: .9em; text-align: center; }
+#bug .home .score { color: var(--gold); }
+#bug .clock { background: #101412; display: flex; align-items: center; gap: .6em; padding: 0 .8em; font-family: Antonio; font-weight: 700; }
+#bug .clock #per { color: var(--gold); font-size: 1.1em; }
+#bug .clock #clk { font-size: 1.5em; font-variant-numeric: tabular-nums; min-width: 2.9em; }
+
+#live { position: absolute; right: 3.2em; top: 2.6em; font-weight: 700; font-size: .85em; letter-spacing: .08em; display: flex; align-items: center; gap: .5em; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+#live i { width: .7em; height: .7em; background: var(--red); display: inline-block; animation: blink 1.6s infinite; }
+#live b { font-weight: 600; opacity: .85; }
+@keyframes blink { 50% { opacity: .25; } }
+
+#replay { position: absolute; right: 3.2em; top: 5em; background: var(--gold); color: var(--green-d); font-family: Antonio; font-weight: 700; font-size: 1.5em; padding: .1em .7em; letter-spacing: .08em; opacity: 0; transition: opacity .25s; }
+#replay.on { opacity: 1; }
+
+#lower { position: absolute; left: 3.2em; bottom: 3.4em; min-width: 24em; background: var(--green); padding: .7em 1.4em .8em 1.6em; transform: translateY(400%); transition: transform .45s cubic-bezier(.2,.8,.2,1); box-shadow: 0 .3em 1.4em rgba(0,0,0,.5); }
+#lower.on { transform: none; }
+#lower .bar { position: absolute; left: 0; top: 0; bottom: 0; width: .45em; background: var(--gold); }
+#lower .big { font-family: Antonio; font-weight: 700; font-size: 2.3em; text-transform: uppercase; line-height: 1.1; }
+#lower .small { font-weight: 600; font-size: 1em; letter-spacing: .06em; text-transform: uppercase; color: var(--gold); }
+#lower.away { background: #161616; }
+
+#wipe { position: absolute; inset: 0; background: var(--green); display: flex; align-items: center; justify-content: center; transform: translateX(-102%); }
+#wipe img { width: 16cqw; }
+#wipe.go { animation: wipe .7s cubic-bezier(.6,0,.4,1); }
+@keyframes wipe { 0% { transform: translateX(-102%); } 45%, 55% { transform: none; } 100% { transform: translateX(102%); } }
+
+#ui { position: fixed; left: 0; right: 0; bottom: 0; padding: 6px 10px; font-size: 12px; background: linear-gradient(transparent, rgba(0,0,0,.65)); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+#ui.hide { display: none; }
+#cams { display: flex; gap: 4px; flex-wrap: wrap; }
+#cams button { font: 600 11px Barlow, Arial; text-transform: uppercase; letter-spacing: .04em; color: #fff; background: rgba(18,71,52,.85); border: 1px solid rgba(255,255,255,.25); padding: 4px 8px; cursor: pointer; min-height: 26px; }
+#cams button.on { background: var(--gold); color: var(--green-d); border-color: var(--gold); }
+#stat { font-variant-numeric: tabular-nums; opacity: .9; }
+#help { opacity: .7; margin-left: auto; }
+#loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--green-d); font: 700 28px Antonio, Arial; letter-spacing: .08em; text-transform: uppercase; transition: opacity .6s; }
+#loading.done { opacity: 0; pointer-events: none; }
+
+#pp { position: absolute; left: 3.2em; top: 5.25em; background: var(--gold); color: var(--green-d); font-family: Antonio; font-weight: 700; font-size: 1.05em; letter-spacing: .05em; padding: .12em .7em; opacity: 0; transition: opacity .3s; }
+#pp.on { opacity: 1; }
+#pp.away { background: #161616; color: #f2b705; }

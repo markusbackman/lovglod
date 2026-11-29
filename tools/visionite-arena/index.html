@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visionite Arena – Björklöven–Skellefteå AIK</title>
+<link rel="stylesheet" href="overlay.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="stage">
+<canvas id="c"></canvas>
+<div id="tv">
+  <div id="bug">
+    <div class="team home"><img src="assets/bjorkloven.svg" alt=""><span class="abbr">BJÖ</span><span class="score" id="sH">0</span></div>
+    <div class="team away"><span class="score" id="sA">0</span><span class="abbr">SKE</span><span class="crest" id="saik"></span></div>
+    <div class="clock"><span id="per">P1</span><span id="clk">20:00</span></div>
+  </div>
+  <div id="pp"></div>
+  <div id="live"><i></i>DIREKT <b>VISIONITE ARENA · UMEÅ</b></div>
+  <div id="replay">REPRIS</div>
+  <div id="lower"><div class="bar"></div><div class="big" id="lowBig"></div><div class="small" id="lowSmall"></div></div>
+  <div id="wipe"><img src="assets/bjorkloven.svg" alt=""></div>
+</div>
+</div>
+
+<div id="ui">
+  <div id="cams"></div>
+  <div id="stat"></div>
+  <div id="help">1–9 kamera · A auto-regi · F fri kamera (WASD + mus) · G mål · P utvisning · V vågen · M ljud · H göm panelen</div>
+</div>
+<div id="loading">Bygger Visionite Arena …</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

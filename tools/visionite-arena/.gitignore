@@ -1,0 +1,3 @@
+shots/
+# Färdiga filmer, byggs av film/bygg_film.py.
+film/*.mp4

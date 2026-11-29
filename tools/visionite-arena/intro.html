@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visionite Arena – Björklöven på isen</title>
+<link rel="stylesheet" href="overlay.css">
+<style>
+  #fade { position: absolute; inset: 0; background: #000; opacity: 1; transition: opacity 2.6s ease; }
+  #fade.off { opacity: 0; }
+  #lower .small { color: var(--gold); }
+  #tap { position: fixed; right: 18px; bottom: 14px; font: 600 12px Barlow, Arial; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.55); transition: opacity .6s; }
+  #tap.off { opacity: 0; }
+  body.tvclean #live, body.tvclean #lower { display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+<script>window.SHOW_MODULE = './intro.js';</script>
+</head>
+<body>
+<div id="stage">
+<canvas id="c"></canvas>
+<div id="tv">
+  <div id="live"><i></i>DIREKT <b>VISIONITE ARENA · UMEÅ</b></div>
+  <div id="lower"><div class="bar"></div><div class="big" id="lowBig"></div><div class="small" id="lowSmall"></div></div>
+  <div id="fade"></div>
+</div>
+</div>
+<div id="tap">Klicka för ljud · M ljud · 1–8 bild · T utan grafik · F helskärm</div>
+<div id="loading">Släcker Visionite Arena …</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

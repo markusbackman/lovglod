@@ -7,4 +7,8 @@ ota_signing_key.pem
 KALKYL.md
 movies/
 tools/produktfilm/ut/
+tools/match-day-movie/ut/
+# Publikljuden laddas ner av bygg.py.
+tools/match-day-movie/ljud/
+tools/match-day-movie/tillgangar/
 tools/skarmslackare/ut/

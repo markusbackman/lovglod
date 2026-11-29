@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<!--
+  Tv-grafiken för matchsändningen. tvgrafik.py öppnar sidan i Chrome utan
+  fönster, med läget i adressens #-del (JSON), och sparar en genomskinlig
+  skärmbild per läge. Inga loggor: lagen är färger och tre bokstäver.
+
+  Läget: {bug: 0–1 (inglidning), hem, bor, per, tid, blixt: 0–1,
+          l3: "infor" | "mal" | "slut" | null, l3in: 0–1, malinfo}
+-->
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Barlow"; font-weight: 400; src: url("../produktfilm/typsnitt/Barlow-Regular.ttf"); }
+  @font-face { font-family: "Barlow"; font-weight: 600; src: url("../produktfilm/typsnitt/Barlow-SemiBold.ttf"); }
+
+  :root {
+    --gron: #124734;
+    --gron-mork: #0c2a1f;
+    --guld: #ffd000;
+    --ske-svart: #141414;
+    --ske-gul: #ffd21f;
+    --panel: rgba(9, 14, 13, 0.90);
+    --vit: #f4f6f5;
+  }
+  html, body { margin: 0; width: 1920px; height: 1080px; background: transparent; overflow: hidden; }
+  body { font-family: "Barlow", sans-serif; font-weight: 600; color: var(--vit);
+         font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+
+  /* Resultatrutan uppe till vänster. */
+  #bug { position: absolute; left: 72px; top: 52px; height: 54px; display: flex; align-items: stretch;
+         font-size: 31px; letter-spacing: 0.03em; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+         border-radius: 4px; overflow: hidden; }
+  #bug .lag { display: flex; align-items: center; }
+  #bug .kod { padding: 0 18px; }
+  #bug .chip { width: 9px; align-self: stretch; }
+  #bug .mal { width: 52px; text-align: center; align-self: stretch; display: flex; align-items: center;
+              justify-content: center; font-size: 33px; }
+  #bug .hem { background: var(--gron); }
+  #bug .hem .chip { background: var(--guld); }
+  #bug .hem .mal { background: var(--gron-mork); }
+  #bug .bor { background: var(--ske-svart); }
+  #bug .bor .chip { background: var(--ske-gul); }
+  #bug .bor .mal { background: #232323; }
+  #bug .tid { background: var(--panel); display: flex; align-items: center; padding: 0 20px; gap: 16px; }
+  #bug .per { color: var(--guld); font-size: 27px; }
+  #bug .klocka { min-width: 92px; text-align: right; }
+  #bug .slut { color: var(--guld); letter-spacing: 0.12em; min-width: 92px; text-align: right; }
+
+  /* Skylten nedtill. */
+  #l3 { position: absolute; left: 72px; bottom: 96px; display: flex; align-items: stretch;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4); }
+  #l3 .tagg { background: var(--guld); color: var(--gron-mork); display: flex; align-items: center;
+              padding: 0 26px; font-size: 30px; letter-spacing: 0.14em; }
+  #l3 .kropp { display: flex; flex-direction: column; }
+  #l3 .rad1 { background: var(--gron); padding: 10px 30px 8px; font-size: 46px; letter-spacing: 0.04em; }
+  #l3 .rad2 { background: var(--panel); padding: 8px 30px 9px; font-size: 26px; font-weight: 400;
+              letter-spacing: 0.06em; color: #d9e2de; }
+  #l3.mal .tagg { font-size: 74px; padding: 0 34px; letter-spacing: 0.06em; }
+  #l3 .streck { color: var(--guld); padding: 0 0.3em; }
+</style>
+</head>
+<body>
+<div id="bug"></div>
+<div id="l3"></div>
+<script>
+  const s = JSON.parse(decodeURIComponent(location.hash.slice(1) || "{}"));
+  const ease = (u) => { u = Math.max(0, Math.min(1, u)); return 1 - Math.pow(1 - u, 3); };
+
+  // Resultatrutan: glider in från vänster och klipps fram.
+  const bug = document.getElementById("bug");
+  if (s.bug > 0) {
+    const blixt = s.blixt || 0;
+    const hemMal = blixt > 0
+      ? `background: rgb(${Math.round(12 + (255 - 12) * blixt)}, ${Math.round(42 + (208 - 42) * blixt)}, ${Math.round(31 - 31 * blixt)});
+         color: ${blixt > 0.5 ? "#0c2a1f" : "#f4f6f5"}`
+      : "";
+    const tid = s.tid === "SLUT"
+      ? `<span class="slut">SLUT</span>`
+      : `<span class="per">${s.per}</span><span class="klocka">${s.tid}</span>`;
+    bug.innerHTML = `
+      <div class="lag hem"><i class="chip"></i><span class="kod">IFB</span><span class="mal" style="${hemMal}">${s.hem}</span></div>
+      <div class="lag bor"><span class="mal">${s.bor}</span><span class="kod">SKE</span><i class="chip"></i></div>
+      <div class="tid">${tid}</div>`;
+    const u = ease(s.bug);
+    bug.style.transform = `translateX(${(-40 * (1 - u)).toFixed(1)}px)`;
+    bug.style.clipPath = `inset(0 ${(100 * (1 - u)).toFixed(2)}% 0 0)`;
+    bug.style.opacity = Math.min(1, s.bug * 3).toFixed(3);
+  }
+
+  // Skylten: taggen först, sedan kroppen som rullas ut bakom den.
+  const l3 = document.getElementById("l3");
+  if (s.l3 && s.l3in > 0) {
+    const m = s.malinfo || {};
+    const innehall = {
+      infor: ["IKVÄLL", `BJÖRKLÖVEN<span class="streck">–</span>SKELLEFTEÅ AIK`, "Nedsläpp 19.00"],
+      mal: ["MÅL", `BJÖRKLÖVEN ${m.hem}<span class="streck">–</span>${m.bor}`, `#${m.nr} · ${m.per} ${m.tid}`],
+      slut: ["SLUT", `BJÖRKLÖVEN ${m.hem}<span class="streck">–</span>${m.bor} SKELLEFTEÅ AIK`, "Slutresultat"],
+    }[s.l3];
+    l3.className = s.l3;
+    l3.innerHTML = `<div class="tagg">${innehall[0]}</div>
+      <div class="kropp"><div class="rad1">${innehall[1]}</div><div class="rad2">${innehall[2]}</div></div>`;
+    const u = ease(s.l3in);
+    const tagg = l3.querySelector(".tagg"), kropp = l3.querySelector(".kropp");
+    const ut = Math.min(1, u * 1.8), in2 = ease((s.l3in - 0.35) / 0.65);
+    tagg.style.clipPath = `inset(0 0 ${(100 * (1 - ut)).toFixed(2)}% 0)`;
+    kropp.style.clipPath = `inset(0 ${(100 * (1 - in2)).toFixed(2)}% 0 0)`;
+    kropp.style.transform = `translateX(${(-30 * (1 - in2)).toFixed(1)}px)`;
+  }
+</script>
+</body>
+</html>
