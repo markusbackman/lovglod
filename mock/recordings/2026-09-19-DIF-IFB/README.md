@@ -12,7 +12,7 @@ Alla filer utom `lampa.jsonl` är gzippade. Tiderna är lokala i Stockholm.
 |---|---|
 | `sse_raw.log.gz` | En SSE-anslutning mot `game-broadcaster.s8y.se/live/game?gameUuid=wza53fczpy`, rå text rad för rad med tidsstämpel, chunk-längderna kvar. 3323 ramar, fyra anslutningar (bröts 18:47, 18:49 och 18:50). |
 | `poll.log.gz` | `today-games` och `played-games` var 30:e sekund, längd och hash per svar |
-| `serial.log.gz` | Lampan på 192.168.1.58, diag-bygge, tidsstämplad per rad |
+| `serial.log.gz` | Lampan på 192.168.1.58, diag-bygge (finns inte längre i firmwaren), tidsstämplad per rad |
 | `lamp_http.log.gz` | Samma lampas statussida var 15:e sekund |
 | `lampa.jsonl` | `sse_raw.log` städad av `tools/forbehandla.py` — se nedan innan du spelar upp den |
 

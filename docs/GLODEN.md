@@ -21,9 +21,10 @@ avslutas med hur du skruvar på beteendet och ställer in tv-fördröjningen.
 | [Slutspurt](#slutspurten--ovanpå-matchglöden) | Hjärtslag, guldregn eller anfallsvågor ovanpå glöden | Tajt match mot slutet av tredje |
 | [Paus](#led_intermission--timglaset) | Bärnstensstapel som krymper mot mitten | Paus mellan perioderna |
 | [Övertid](#led_overtime--dragkampen) | Guld mot blåvitt, gränsen slits fram och tillbaka | Övertid och straffar |
-| [MÅL](#led_goal--målfyrverkeriet) | 7–22 s stroboskop och kometer | Mål — större ju viktigare, kan fördröjas så tv:n hinner ikapp |
+| [MÅL](#led_goal--målfyrverkeriet) | 11–22 s stroboskop och kometer | Mål — större ju viktigare, kan fördröjas så tv:n hinner ikapp |
 | [Motståndarmål](#suck--motståndarmål) | Listen faller ihop och hämtar sig | Motståndaren gjorde mål |
 | [Segerdans](#led_dance--segerdansen) | Guld och grönt jagar utåt från mitten | Slutsignal, Björklöven vann |
+| [Segerläget](#led_victory--segerläget) | Lugna guldkometer över bärnstensglöd, med gnistor | De första tre timmarna efter en vinst |
 | [Uppdaterar](#led_updating--ota-förlopp) | Gul stapel som fylls | Ny firmware laddas ner |
 | [Ingen data](#led_error--ingen-kontakt) | Svagt rött andetag | På WiFi, men SHL svarar inte |
 
@@ -347,6 +348,28 @@ när played-games bekräftar vinsten.
 
 Förlust går direkt tillbaka till standby.
 
+### `LED_VICTORY` — segerläget
+
+Det som står på de första tre timmarna efter en vinst (`VICTORY_DURATION_MS`).
+Släkt med målfyrverkeriet men byggt för att stå i timmar: inget stroboskop,
+och kometerna gör resan från mitten ut till kanterna på 1,8 s
+(`VICTORY_TRAVEL_MS`), drygt femton gånger lugnare än målets. Tre salvor är i
+luften samtidigt (`VICTORY_VOLLEYS`), med guldkärna och en svag svansdiod.
+Under ligger en bärnstensglöd (`VICTORY_GLOW_MIN`–`VICTORY_GLOW_MAX`) så att
+listen aldrig ser släckt ut mellan salvorna, och gnistor ovanpå.
+
+Tänds på två vägar: efter segerdansen, när lampan själv sett slutsignalen, eller
+när `played-games` säger `WIN`. Lampan frågar `played-games` var femte minut
+från två timmar efter nedsläpp (`VICTORY_POLL_AFTER_MS`, `VICTORY_POLL_MS`).
+Fönstret räknas från när lampan *fick veta* om vinsten, inte från nedsläpp, och
+sluttiden sparas i NVS så att det överlever omstart och OTA. En vinst som är
+äldre än fem timmar räknat från nedsläpp (`VICTORY_MAX_GAME_AGE_S`) firas
+inte — annars hade en lampa som startar efter ett strömavbrott i juli firat
+förra säsongens sista match.
+
+När de tre timmarna gått tar [Vann senast](#vann-senast--gröna-kometer) över,
+fram till nästa match. Demoläget har det på tangent `v`.
+
 ### `LED_COUNTDOWN` — ljusshowen på matchdagen
 
 Arenans ljusshow före nedsläpp, och samtidigt en klocka. Från sex timmar före
@@ -527,17 +550,15 @@ Allt sitter i `include/config.h`:
 #define SPARKLE_MAX_GAME_AGE_S (14UL*24*60*60)  // tak när nästa match saknas
 ```
 
-Vill du se matchljuset utan att vänta på en match: **Testa matchljuset** på
-statussidan (`http://lovglod.local/ljus`) har en knapp per läge — slutspurterna,
-paus, övertid, segerdans, mål och suck. Knappen låser listen i läget tills du
-väljer Normal drift, eller tills tio minuter gått (`DEMO_TIMEOUT_MS`); under
-tiden hämtar lampan ingen matchdata. Samma lägen finns på tangenterna i
-seriemonitorn, `d` listar dem.
+Vill du se matchljuset utan att vänta på en match: **Testa ljuset** på
+statussidan (`http://lovglod.local/ljus`) har en knapp per läge. Knappen låser
+listen i läget tills du väljer Normal drift, eller tills tio minuter gått
+(`DEMO_TIMEOUT_MS`); under tiden hämtar lampan ingen matchdata. Samma lägen
+finns på tangenterna i seriemonitorn, `d` listar dem.
 
-Vill du testa effekterna utan att vänta på en match: **Testa ljuset** på
-statussidan har en knapp per läge. Målen där tänder alltid direkt — en
-testknapp som står tyst i 15 sekunder ser trasig ut. `tools/film.py` tänder
-sina mål samma väg (`POST /ljus` med `k=g`).
+Målen där tänder alltid direkt, utan tv-fördröjningen — en testknapp som står
+tyst i 15 sekunder ser trasig ut. `tools/film.py` tänder sina mål samma väg
+(`POST /ljus` med `k=g`).
 
 ### Tv-fördröjning
 

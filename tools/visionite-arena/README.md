@@ -34,12 +34,30 @@ F helskärm. Koden ligger i `src/intro.js`.
 
 ## Filklipp för tv (film/)
 
-`film/` har färdiga MP4-klipp (1920×1080, 30 fps, utan ljud), renderade med fast tidssteg:
+Klippen hamnar i `film/` som MP4 (1920×1080, 30 fps, utan ljud), renderade med fast tidssteg. De
+checkas inte in (`film/*.mp4` i `.gitignore`), så spela in dem själv enligt nedan. Klippen är:
 inmarschen (5 s), Skellefteås utvisning (5 s), Björklövens powerplaymål med en repris som följer pucken (20 s)
 och de två sista ihop. Målklippet kodas utan bildrutorna 522–658 (den andra reprisvinkeln), skarvat mitt i
 de två gröna övertoningarna. Utvisning och mål görs av `src/clip.js` med tv-grafiken inbränd: ladda index.html och kör
 `(await import('/src/clip.js')).penaltyAndGoal()` i konsolen; bildrutorna hamnar i `shots/` (pen_*, goal_*)
 och sätts ihop med `ffmpeg -framerate 30 -i shots/goal_%04d.jpg -c:v libx264 -pix_fmt yuv420p film/x.mp4`.
+
+### Filmen Visionite Arena
+
+Den 86 s långa filmen om arenan: den tomma hallen, inmarschen, matchen som Löven vinner och
+slutskylten. `src/film.js` spelar in de egna scenerna med fast tidssteg, i konsolen:
+
+```js
+const f = await import('/src/film.js'); await f.tomArena();    // index.html → shots/va1_*
+const f = await import('/src/film.js'); await f.inmarsch();    // intro.html → shots/va2_*
+const f = await import('/src/film.js'); await f.slutskylt();   // index.html → shots/va9_*
+```
+
+Matchscenerna är Derbykvällens klipp kv2 och kv4 (nedan). Sedan klipper
+`python3 tools/visionite-arena/film/bygg_film.py` ihop allt och lägger på ljudet — inmarschlåten
+och publiken från `tools/match-day-movie` (`musik/`, och `ljud/` som `match-day-movie/bygg.py`
+laddar ner) och målhornet syntetiserat som i `sound.js` — till `film/visionite-arena-film.mp4`
+och en mindre `-mobil.mp4`.
 
 ### Derbykvällen
 
@@ -54,6 +72,11 @@ manuset. Bara huvudkameran används; närbilderna visas aldrig i filmen.
 
 ## Filer
 
+- `index.html`, `src/main.js` – matchsändningen: renderare, efterbehandling och starten av allt nedan
+- `intro.html`, `src/intro.js` – inmarschen, laddas i stället för `show.js`
+- `overlay.css` – tv-grafiken och panelen, med typsnitten i `assets/fonts/`
+- `serve.mjs` – utvecklingsservern: statiska filer och `POST /shot?name=x`, som sparar en bild i `shots/`
+- `src/clip.js`, `src/film.js` – inspelning med fast tidssteg, se ovan
 - `src/geo.js` – mått, sargens kontur och svepverktyget som bygger sarg, glas och läktare
 - `src/stands.js` – läktarnas mått och varje sittplats läge
 - `src/arena.js`, `src/rink.js` – huset och rinken
@@ -91,7 +114,15 @@ node --import ./register.mjs check.mjs 240         # posens mått och hopp ("pop
 - `armsheets.js` – bildarken till samma galleri (`shots/arm2-*.jpg`): i konsolen `await import('/tests/armsheets.js'); __arm.all('arm2-')`
   på en nyladdad sida (levande spel tas först, sedan galleriet, huvudkameran och bildserierna).
 - `popsum.js` – sammanfattar hoppen från `check.mjs 240 9999 0 0 | grep '^{"bone"'`.
+- `hooks.mjs` – laddas av `register.mjs`: löser `three` mot `vendor/`.
 - `helpers.js` – skärmbilder i webbläsaren: `await import('/tests/helpers.js')` i konsolen ger `__sheet`, `__burst`, `__studio`, `__measure` med flera; bilderna sparas i `shots/`.
+
+## Designanteckningar
+
+`docs/` har granskningarna som spelarfigurerna byggdes efter, på engelska: `character-spec.md`
+(första kritiken och byggspecen), `character-round2.md` (andra rundan, 2026-11-12) och
+`arm-requirements.md` (kraven A1–F2 som `tests/arm2.mjs` mäter mot). De två första är historiska:
+siffrorna gäller koden som den såg ut då.
 
 ## Bra att veta
 

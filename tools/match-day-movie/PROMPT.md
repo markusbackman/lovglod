@@ -1,5 +1,8 @@
 # Prompt: "Matchdag", a LövGlöd ad film rendered in Blender
 
+> **Historical.** The original brief for the film, kept as a record. The
+> finished film differs (70 s, not 86 s); `README.md` describes what was built.
+
 > Paste everything below the line into a new Claude Code session (Fable 5.2)
 > opened in the repository root. The plan was agreed with the user in an
 > earlier session; this prompt is the full brief.

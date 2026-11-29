@@ -1,6 +1,6 @@
 # Players, goalies and referees: critique and build spec
 
-Grounded in `/Users/p950mbc/Development/3d-printing/björklöven-esp32/tools/visionite-arena/src/players.js`, `game.js` (`steer()`), `textures.js`, `show.js`, all 29 `x-*` frames and the Björklöven reference photo. No files were edited. All angles below that I attribute to the current build are computed from the constants in `players.js`.
+Grounded in `src/players.js`, `game.js` (`steer()`), `textures.js`, `show.js`, all 29 `x-*` frames and the Björklöven reference photo. No files were edited. All angles below that I attribute to the current build are computed from the constants in `players.js`.
 
 Conventions: model faces +z, left is +x, `hand = +1` means blade on the left. "Interior knee angle" is 180° for a straight leg.
 

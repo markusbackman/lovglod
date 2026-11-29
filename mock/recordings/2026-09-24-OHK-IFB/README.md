@@ -13,8 +13,9 @@ går att lita på.
 | `sse1–3.log.gz` | Samma ramar i läsbar form, en rad var, från `tools/live.py --rå` |
 | `sse1–3.status` | Anslutningar och fel per ström |
 | `poll.log.gz` | `www.bjorkloven.com/api/gameday/game-overview/m0jymzp5c5` var 15:e sekund |
-| `serial.log.gz` | Lampan på 192.168.1.58, diag-bygge med `LIVE_TRACE`, tidsstämplad per rad. Bröts 21:15 när USB-kabeln drogs. |
+| `serial.log.gz` | Lampan på 192.168.1.58, diag-bygge med `LIVE_TRACE` (finns inte längre i firmwaren), tidsstämplad per rad. Bröts 21:15 när USB-kabeln drogs. |
 | `lamp_http.log.gz` | Samma lampas status- och felsökningssida var 30:e sekund |
+| `lampa.jsonl` | `tools/forbehandla.py` körd på inspelningen, 4 399 rader |
 
 ## Målen
 

@@ -2,7 +2,8 @@
 
 [← Tillbaka till README](../README.md)
 
-Den fysiska lampan: Björklövens löv, 220 mm högt, stående i en sockel. Lövet är
+Den fysiska lampan: Björklövens löv, 220 mm högt, stående i en sockel som gör
+lampan 250,5 mm hög. Lövet är
 en 2 mm grön framsida där klubbmärkets gula band är ingjutet som ett
 genomskinligt fönster och "BJÖRKLÖVEN / UMEÅ" ligger i gult eller vitt. Bakom bandet står
 LED-listen på högkant, så bandet lyser. Lövets spets går ner i en sockel med
@@ -17,7 +18,9 @@ hardware/v2/
   plate-1/   bjorkloven_sign, _core, _window, _letters   lövet, flerfärg
   plate-2/   bjorkloven_back, _back_glow                 bakstycket med gul kontur, flerfärg
   plate-3/   bjorkloven_base, _base_letters, _plate      sockeln, flerfärg + bottenplattan
+             bjorkloven_plate.3mf                        hela platta 3 som Bambu Studio-projekt
   plate-4/   bjorkloven_puck, _green, _window, _letters  pucken, flerfärg, valfri
+             bjorkloven_puck.3mf                         hela pucken som Bambu Studio-projekt
   tools/     bjorkloven_glue_jig                         limfixtur, valfri
 ```
 
@@ -116,6 +119,9 @@ i första millimetern, så färgbytena är få.
 ett eget objekt, inte som en del av sockeln. Rotera inte den heller:
 "LövGlöd / V2" och skruvhuvudenas försänkningar ska vara uppåt vid utskrift.
 
+Med Bambu Studio kan du hoppa över det här: `plate-3/bjorkloven_plate.3mf` är
+hela plattan färdigt uppsatt, sockeln med text och bottenplattan bredvid.
+
 ### Valfritt — platta 4, pucken
 
 Inte en del av lampan: en puck i regelmått med samma löv i ena sidan och
@@ -138,6 +144,9 @@ texten från 24,4 mm till plattan, inuti pucken. Har det redan hänt: ta bort de
 filen, högerklicka på pucken och välj **Add part → Load**, så hamnar den på
 sina egna koordinater. Rotera inte: loggan är bottenytan med flit och läses rätt
 när pucken lyfts av.
+
+`plate-4/bjorkloven_puck.3mf` är samma sak färdigt uppsatt i Bambu Studio,
+med de fyra delarna redan ihop.
 
 Ungefär 1 h 15 min och 35 g. Textdelen går inte att slica ensam, eftersom
 texten svävar utan pucken under sig.
@@ -393,7 +402,7 @@ vitt, grönt och blått är:
 **Viktigt:**
 - ESP32 och listen måste dela GND, annars blir datasignalen skräp.
 - Koppla till listens *ingång* — DIN, respektive DI/CI. Utgångsänden heter DO/CO.
-- Mata *inte* 60 LEDs genom ESP32:ns 5V-pinne — dra 5 V direkt från nätaggregatet.
+- Mata *inte* listen genom ESP32:ns 5V-pinne — dra 5 V direkt från nätaggregatet.
 - ESP32:ns 3,3 V-signal räcker oftast till båda listorna. Vid glitch: sätt in en
   nivåomvandlare (74AHCT125) — för APA102 på både DI och CI — eller mata listen
   med 4,5 V istället för 5 V.

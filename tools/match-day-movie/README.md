@@ -58,7 +58,8 @@ lampan här ska lysa upp ett rum, så varje diod är en egen punktlampa längs
 kärnan, med färg och styrka nycklade ruta för ruta ur ljusspåret. Ljuset tar
 sig ut genom det gula fönstret och kärnans baksida — det är skenet på väggen
 bakom. Det ska vara mjukt, som från en riktig lampa på 30 dioder (`DIOD_W` i
-`scen.py`); det är lampan själv som lyser klart. Tv-väggen är målad mörkt
+`scen.py`, 0,6 W per diod; Derbykvällen sänker det till 0,25 W i `kvall.py`);
+det är lampan själv som lyser klart. Tv-väggen är målad mörkt
 blågrå, så lampan och tv:n bär rummet på kvällen.
 
 I närbilderna lyser ett **fyllkort** — ett mjukt ljus snett framför lampan,
@@ -106,7 +107,8 @@ ingen kanal- eller ligalogga.
 ## Arenaklippet på tv:n
 
 `tvrummet.py` spelar Visionite Arena-simuleringens utvisning och powerplaymål
-(`tools/visionite-arena/film/utvisning-och-mal.mp4`, 24,8 s) på tv:n i
+(`tools/visionite-arena/film/utvisning-och-mal.mp4`, 24,8 s — checkas inte in,
+spela in det först i simuleringen, se dess README) på tv:n i
 rummet en kväll, med lampan i matchljus och målstroben i samma ruta som
 pucken går in. Tre tagningar: över soffan, tv:n och lampan vid målet, lågt
 över soffbordet under reprisen. ~7 s/ruta i utkast, ~1,5 h.
@@ -177,7 +179,6 @@ M2 Max, Metal:
 | Scenen byggs | ~25 s per körning |
 | Skiss, 640×360 | ~2,5 s/ruta, hela filmen ~1,5 h |
 | Utkast, 960×540 | ~10 s/ruta |
-| Final, 1080p | se nedan |
 
 ## Derbykvällen
 
@@ -187,20 +188,20 @@ Arena-simuleringen (`tools/visionite-arena`) och lampan svarar på det som
 händer i sändningen: standbyglöden i den släckta hallen före matchen,
 inmarschen när laget kommer ut och sargen går i grönt och gult (lampan vaknar
 i intågslägena), matchglöden vid nedsläppet, powerplayets gröna ton, fyrverkeriet vid 1–1, hjärtslaget i slutminuterna,
-strobet vid 2–1 och segerdansen. I soffan sitter den som tittar: lutar sig
-tillbaka, sitter på helspänn i slutminuterna och jublar vid målen och
-segern. Granen i hörnet är klädd i grönt och guld. Ingen tagning går nära
+strobet vid 2–1 och segerdansen. Ingen person syns i bild: kameran är den som
+tittar, och blicken går mellan tv:n och lampan (`blickar()` i `kvall.py`). Granen i hörnet är klädd i grönt och guld. Ingen tagning går nära
 tv:n — simuleringen är inte gjord för att synas på nära håll.
 
 ```
 python3 tools/match-day-movie/tillgangar.py      # möbler och ytor från Poly Haven, en gång
-# personen: MPFB och MakeHumans CC0-tillgångar, en gång (se nedan)
 python3 tools/match-day-movie/kvall_tv.py        # tv-bilden ur simuleringens klipp
 blender -b --factory-startup -P tools/match-day-movie/kvall.py -- --kvalitet film
 python3 tools/match-day-movie/kvall_bygg.py --kvalitet film
 ```
 
-Filmen hamnar i `ut/kvall/lovglod-derbykvall-<kvalitet>.mp4`. 1080p med 26
+Filmen hamnar i `ut/kvall/lovglod-derbykvall-<kvalitet>.mp4`. En annan
+rutmapp, t.ex. en animatic, klipps med `kvall_bygg.py --rutor <mapp> --fps 10
+--ut <fil>`; `--utan-korn` hoppar över filmkornet. 1080p med 26
 sampel tar ~22 s/ruta på en M2 Max, ~10 h för de 1 710 rutorna; `--kvalitet
 skiss` med `--stillbild` var tredje ruta ger en animatic på ~30 min.
 
@@ -209,12 +210,13 @@ skiss` med `--stillbild` var tredje ruta ger en animatic på ~30 min.
 | `kvall_manus.py` | Kvällens manus: händelsernas sekunder, lampans lägen, tagningarna. Skriver över Matchdags manus innan scenen byggs, och lägger till lägena `suck` (används inte längre) och `pp` (efter `applySigh()` och `tintGreen()` i `src/leds.cpp`) |
 | `kvall.py` | Bygger scenen (Matchdags rum, lampa och hus) med `hemmet.py` ovanpå och en lätt handkamera, och renderar |
 | `hemmet.py` | Lägenheten inredd på nytt: riktiga ytor (puts, laminat, ull, linne, ek), möbler, hyllan fylld, chips och öl på bordet, praktiska lampor och levande ljus, hatthyllan i hallen, julgranen med kulor och ljusslinga, adventsljusstaken och lyktan |
-| `personen.py` | Den som tittar: en MakeHuman-person (MPFB) i soffan, med hårstrån som kurvor, tröjan omfärgad till Björklövens grönt och guld, och ställningarna (tillbakalutad, på helspänn, jubel, nöjd) nycklade efter manuset |
+| `personen.py` | Används inte sedan v4 (`PERSON = False` i `kvall_manus.py`), sparad om den behövs igen. En MakeHuman-person (MPFB) i soffan, med hårstrån som kurvor, tröjan omfärgad till Björklövens grönt och guld, och ställningarna (tillbakalutad, på helspänn, jubel, nöjd) nycklade efter manuset |
 | `tillgangar.py` | Hämtar möbler (glTF) och ytor (PBR) från Poly Haven till `tillgangar/` (CC0, inte incheckade) |
 | `kvall_tv.py` | Lägger simuleringens klipp som en bildföljd i `ut/kvall/tv/` så att målen hamnar på manusets sekunder |
-| `kvall_bygg.py` | Titlar, logga, korn och ljud: inmarschmusiken (`euphoric-drop-3`, dropet när laget kommer ut och lampan vaknar), publikens vrål bara vid målen och segern, slutminuternas musik med dropet på 2–1 |
+| `kvall_bygg.py` | Titlar, logga, korn och ljud: inmarschmusiken (`euphoric-drop-3`, dropet när laget kommer ut och lampan vaknar), publiken lågt från tv:n under hela matchen och vrålet vid målen, slutminuternas musik med dropet på 2–1 |
 
-Personen kräver MPFB och MakeHumans tillgångar, som inte checkas in:
+Personen, om `PERSON` slås på igen, kräver MPFB och MakeHumans tillgångar, som
+inte checkas in:
 
 ```
 blender --command extension install-file -r user_default -e add-on-mpfb-v2.0.18.zip   # extensions.blender.org
@@ -229,3 +231,14 @@ Tv-klippen spelas in i simuleringen: starta den, ladda `index.html` och kör
 i `kvall_tv.py`. Inmarschen spelas in på `intro.html` med
 `(await import('/src/clip.js')).inmarsch()`; laget kommer ut 5,6 s in, som
 `INMARSCH` i manuset.
+
+## Historik
+
+- `PROMPT.md` — den ursprungliga beställningen av Matchdag, som den gavs till
+  en Claude-session. Filmen blev 70 s, inte 86 s som där.
+- `PLAN-v4.md` — planen för Derbykvällen v4. Genomförd; v4 renderades
+  2026-11-20.
+- `musik/` har fler låtar än de som används: Matchdag tar `euphoric-drop-2`,
+  Derbykvällen `-2` och `-3`. `-0` och `-1` används inte.
+- `referens/lampan-vardagsrum.jpg` — foto av den riktiga lampan i ett
+  vardagsrum på kvällen, i standby — facit för renderingens ljus.

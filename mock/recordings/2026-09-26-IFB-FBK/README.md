@@ -12,6 +12,7 @@ Alla filer är gzippade. Tiderna är lokala i Stockholm.
 | `sse1–3.status` | Anslutningar och fel per ström |
 | `poll.log.gz` | `www.bjorkloven.com/api/gameday/game-overview/n9m6y5xe6d` var 15:e sekund |
 | `http.jsonl.gz` | Hela svaret från game-overview (15 s), play-by-play (30 s), gameheader, upcoming-games, played-games och today-games (60 s), sparat bara när innehållet ändrats. En rad: `rx`, `src`, `status`, `ms`, `len`, `sha`, `data`. |
+| `lampa.jsonl` | `tools/forbehandla.py` körd på inspelningen, 16 238 rader |
 
 Nedsläpp 15:14:48 enligt `gamePeriod`; en tidigare ram sa 15:07:11. Slutsignal
 i game-overview 17:45:40.

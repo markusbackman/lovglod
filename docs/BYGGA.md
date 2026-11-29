@@ -11,6 +11,7 @@ släppa en ny version. Vill du bara få in en färdig binär i en lampa räcker
 - [Labbtest utan match — mockservern](#labbtest-utan-match--mockservern)
 - [Släppa en version (OTA)](#släppa-en-version-ota)
 - [Datakällan](#datakällan)
+- [Driftstatistik](#driftstatistik)
 - [Not om TLS](#not-om-tls)
 
 ---
@@ -68,23 +69,37 @@ src/portal.cpp          captive portal + statussida
 src/settings.cpp        NVS-lagring
 src/netcheck.cpp        nätverksdiagnostik (DNS/TCP) för /debug
 src/updater.cpp         signerad self-update från GitHub Releases
+src/telemetry.cpp       driftstatistiken, se nedan
 src/wiring_test.cpp     kopplingstest för listen, egen miljö (esp32dev_wiring)
 include/ota_pubkey.h    publik nyckel för OTA-signaturen
+include/logo_svg.h      loggan och ikonen som statussidan serverar
 tools/generate-ota-key.sh  skapar nyckelparet
 tools/live.py           följ SHL:s live-ström i terminalen
+tools/statistik.py      matchstatistik i terminalen, live eller ur en inspelning
 tools/spela_in.py       spela in en match till mock/recordings/
 tools/forbehandla.py    städa en inspelning till det lampan läser (lampa.jsonl)
 tools/spela_upp.py      spela upp en inspelad match på en lampa
 tools/film.py           filmmanus: spelar upp webbplatsens filmer på lampan, på sekunden
-tools/produktfilm/      renderad produktfilm ur STL-filerna, se README där
+tools/telemetri/        mottagaren för driftstatistiken (Cloudflare Worker), README där
+tools/render/           webbplatsens produktbilder ur STL-filerna, README där
+tools/produktfilm/      renderad produktfilm ur STL-filerna, README där
+tools/match-day-movie/  filmerna Matchdag och Derbykvällen (Blender), README där
+tools/visionite-arena/  arenan i webbläsaren (three.js) och filmen ur den, README där
+tools/matchdag-prototyp/  matchdagens nedräkning som webbsida, för att prova
+                        LED_COUNTDOWN innan den skrevs i firmwaren
+tools/skarmslackare/    macOS-skärmsläckare av produktfilmen (bygg.sh [--installera])
 mock/server.py          mockserver för labbtest, styrsida på /
-mock/recordings/        inspelade matcher, en mapp per match med README
+mock/recordings/        inspelade matcher, en mapp per match (README i de analyserade)
 docs/                   guiderna: montera, glöden, installera, bygga
 hardware/v2/            STL-filer per utskriftsplatta, plus limfixturen och pucken
-site/                   webbplatsen med utskriftsguide
+site/                   webbplatsen med utskriftsguide, publiceras på GitHub Pages
+print/                  Kom igång-bladet som följer med lampan (HTML och PDF)
+brand/                  LövGlöds logga i ljus, mörk och enfärgade varianter
 .github/workflows/
   release.yml           tagg v* -> bygg -> publicera release
   ci.yml                bygg varje push/PR
+  pages.yml             publicera site/ vid push till main
+.claude/launch.json     förhandsvisning av site/ och arenan i Claude Code
 ```
 
 ---
@@ -97,7 +112,7 @@ matchläget för hand och trycker in det i lampan.
 
 ```bash
 python3 mock/server.py            # lyssnar på 0.0.0.0:8080
-python3 mock/server.py --port 9000
+python3 mock/server.py --port 9000 --host 127.0.0.1
 ```
 
 Servern skriver ut adressen den nås på:
@@ -157,7 +172,7 @@ ingen SSE-ström.
 | **Starta nu** | Lägger nedsläppet en minut bakåt → fönstret öppnas direkt |
 | Mål Björklöven / motståndaren | Målfyrverkeriet / sucken |
 | **Spela upp match** | Servern matar ut mål automatiskt tills matchen är slut |
-| Vi vann senast / förlorade senast | Gnistorna ovanpå glöden, fram till nästa nedsläpp |
+| Vi vann senast / förlorade senast | De gröna kometerna (Vann senast), fram till nästa nedsläpp |
 | **Avsluta match** | Skriver ställningen som senaste resultat och flyttar fram nästa match |
 
 Kolumnen *Vad lampan ser* visar om matchfönstret borde vara öppet och när läget
@@ -176,8 +191,8 @@ fram.
 ```
 
 `live` styr matchfönstret, `score` jämförs mot förra pushen och tänder
-målfyrverkeriet vid ökning, och `last.won` tänder gnistorna. Under push äger
-mockservern gnistorna helt: firmwaren räknar inte ut något eget fönster utan
+målfyrverkeriet vid ökning, och `last.won` tänder kometerna. Under push äger
+mockservern dem helt: firmwaren räknar inte ut något eget fönster utan
 gör exakt vad `last.won` säger, så `false` släcker dem även mellan matcher. Första pushen efter
 ett lägesbyte kalibrerar bara — annars hade en ny ställning sett ut som ett mål.
 
@@ -219,6 +234,22 @@ python3 tools/spela_upp.py <lampans ip> mock/recordings/<match> [--från 17:05] 
 omsändningarna kvar och markerade. `spela_upp.py` trycker ramarna till
 `/push` i samma takt som de kom, och game-overview som lampans reservpollning
 skulle ha sett den. Felsökningsläget slås på och av av skriptet.
+
+Alla tre har fler flaggor än de som visas här, se `--help` eller docstringen
+överst i varje skript.
+
+Mapparna från de första matcherna (2026-09-19 – 2026-10-03) har en README med
+vad matchen visade och en `lampa.jsonl`. De senare är bara rådata: kör
+`forbehandla.py` på dem innan de spelas upp.
+
+`tools/statistik.py` visar samma match som siffror i terminalen — ställning,
+skott, utvisningar, målen med assist och spelarna — live eller ur en
+inspelning:
+
+```
+python3 tools/statistik.py                                 # dagens match, live
+python3 tools/statistik.py mock/recordings/<match> --fart 60
+```
 
 ---
 
@@ -464,9 +495,30 @@ installerat är signaturens förtjänst. Ska lampan stå på ett nät du inte li
 på behöver den HTTP Basic auth (`server.authenticate()`) med lösenord i NVS
 och en CSRF-token i formulären.
 
-Notera också vad borttagandet av push kostar: går en signerad uppdatering igenom
-och visar sig trasig finns ingen väg tillbaka över nätet. Enda återvägen är USB
-med BOOT-knappen intryckt. Det är argumentet för B5 (rollback).
+Notera också vad borttagandet av push kostar: en signerad uppdatering som
+startar och sedan visar sig trasig på något annat sätt än nedan kan bara lagas
+med en ny release eller över USB med BOOT-knappen intryckt.
+
+### Ny firmware på prov
+
+En uppdatering som inte startar ordentligt rullas tillbaka av sig själv.
+Arduino-kärnan kvitterar annars en ny firmware redan innan `setup()` körts, och
+då fångar bootloaderns rollback bara en binär som inte startar alls.
+`verifyRollbackLater()` i `src/main.cpp` skjuter upp kvittensen, och firmwaren
+står *på prov* tills den bevisat sig:
+
+- **Frisk** — WiFi har varit uppe och lampan har gått tre minuter utan omstart
+  (`OTA_VALIDATE_AFTER_MS`). Då kvitteras den och telemetrin får `ota_ok`.
+- **Aldrig frisk** — efter tio minuter (`OTA_VALIDATE_DEADLINE_MS`) startar
+  lampan om med flit, och bootloadern går tillbaka till den gamla partitionen.
+  Den versionen räknas då som misslyckad (`OTA_MAX_FAILURES`) och installeras
+  inte igen, och telemetrin får `ota_rollback`.
+
+Kriteriet kräver medvetet inte att SHL svarar: då rullade en fungerande
+firmware tillbaka bara för att routern var nere. Har någon glömt WiFi under
+provet kvitteras den ändå när tiden gått, eftersom lampan då väntar på en
+människa och inte på firmwaren. Under provet görs ingen nattlig omstart och
+ingen ny uppdatering.
 
 ---
 
@@ -493,23 +545,35 @@ glittret efter fjorton dygn.
 Svaren är ~5,5 kB vardera, vilket är varför enheten klarar att parsa dem direkt
 utan mellanserver. Kräver `User-Agent`-header — shl.se svarar 403 utan.
 
-### ⚠️ Live-formatet är inte verifierat
+### Live-strömmen
 
-SSE-strömmen är **inte** observerad med riktig data — den här koden skrevs
-2026-08-24, mitt i uppehållet, och första SHL-matchen är 19 september.
-Endpointen svarar korrekt (`content-type: text/event-stream`), men *fältnamnen i
-ramarna kunde inte inspekteras*.
+Formatet är verifierat mot riktiga matcher sedan premiären 2026-09-19, och
+inspelningarna i `mock/recordings/` är facit: vad strömmen skickar, hur ofta
+och hur sent står i [Vad lampan vet om matchen](GLODEN.md#vad-lampan-vet-om-matchen)
+och i varje inspelnings README. Ramarna bär bland annat `liveState`,
+`gameTime`, skotten och `liveEvent` med `homeTeam.score`/`awayTeam.score`.
 
-Därför är parsningen medvetet tolerant: `findScorePair()` i `src/shl.cpp` söker
-rekursivt efter alla vanliga varianter (`homeScore`/`awayScore`,
-`homeGoals`/`awayGoals`, `homeTeam.score`/`awayTeam.score`, …).
-
-**Detta bör verifieras i september.** Öppna `http://lovglod.local/debug`
-under en match — där visas den senaste råa SSE-ramen. Stämmer inte fältnamnen
-räcker det att lägga till dem i `findScorePair()`.
+Parsningen är ändå tolerant: `findScorePair()` i `src/shl.cpp` söker rekursivt
+efter flera namnvarianter av ställningen, så att ett byte av fältnamn hos SHL
+inte släcker målen. Den senaste råa ramen syns på `http://lovglod.local/debug`.
 
 Som skyddsnät pollar enheten dessutom `today-games` var 45:e sekund under
-matchfönstret, så måldetekteringen fungerar även om SSE-formatet skulle ändras.
+matchfönstret, så måldetekteringen fungerar även om strömmen tystnar.
+
+---
+
+## Driftstatistik
+
+Lampan skickar hälsorapporter till en Cloudflare Worker, `TELEMETRY_HOST` i
+`include/config.h`. `TELEMETRY_KEY` är ingen hemlighet — den ligger i varje
+binär och sorterar bara bort slumpmässigt skräp. Vad som skickas och när, och
+hur användaren slår av det, står i
+[Installera firmwaren](INSTALLERA.md#driftstatistik). Koden ligger i
+`src/telemetry.cpp`, mottagaren och dess databas i
+[tools/telemetri](../tools/telemetri/README.md). En fork som inte ska rapportera
+till det här projektet sätter en egen `TELEMETRY_HOST` (eller `TELEMETRY_URL`)
+som byggflagga; `config.h` har `#ifndef`-skydd runt båda. Vad nästa rapport
+innehåller syns på `/debug`.
 
 ---
 

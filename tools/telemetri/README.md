@@ -16,14 +16,15 @@ npx wrangler deploy
 ```
 
 `deploy` skriver ut adressen, t.ex. `https://lovglod-telemetri.<konto>.workers.dev`.
-Lägg in den i `include/config.h`:
+Firmwaren pekar redan på projektets Worker:
 
 ```c
-#define TELEMETRY_URL "https://lovglod-telemetri.lovglod.workers.dev/v1/rapport"
+#define TELEMETRY_HOST "lovglod-telemetri.lovglod.workers.dev"   // include/config.h
 ```
 
-Så länge `TELEMETRY_URL` är tom skickar lamporna ingenting, och inställningen
-syns inte i portalen.
+Har du driftsatt en egen, byt värdnamnet där eller sätt det som byggflagga,
+`-DTELEMETRY_HOST='"lovglod-telemetri.<konto>.workers.dev"'`. `TELEMETRY_URL`
+byggs av värdnamnet och kan också sättas för sig; båda har `#ifndef`-skydd.
 
 ## Översiktssidan
 
@@ -107,6 +108,7 @@ Lokalt: `npx wrangler dev --test-scheduled` och sedan
 ```sh
 curl -H "Authorization: Bearer $ADMIN_TOKEN" https://…/v1/lampor
 curl -H "Authorization: Bearer $ADMIN_TOKEN" https://…/v1/lampor/<id>
+curl -H "Authorization: Bearer $ADMIN_TOKEN" https://…/v1/handelser       # de 50 senaste händelserna
 ```
 
 Eller direkt i SQL:

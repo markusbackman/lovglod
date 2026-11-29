@@ -1,5 +1,8 @@
 # Derbykvällen v4 — rework plan
 
+> **Done.** All phases carried out; the final v4 film was rendered on Runpod
+> 2026-11-20 (`ut/kvall/lovglod-derbykvall-v4.mp4`). Kept as a record.
+
 Goal: someone who has watched a derby at home thinks "that's exactly how it
 feels — I want that lamp". Not "nice render".
 

@@ -32,7 +32,9 @@ betyder att något står i vägen.
 | Läge | Ljus |
 |---|---|
 | **Glöd** | Vardag. Ett långsamt gult andetag på sju sekunder, med organisk variation längs listen. |
-| **Vann senast** | Gröna kometer över guldglöden, från vinsten fram till nästa match. |
+| **Vann senast** | Gröna kometer över grön glöd, från vinsten fram till nästa match. |
+| **Matchdag** | Från sex timmar före nedsläpp fylls listen som en läktare medan strålkastare sveper. Det mörka är tiden kvar. |
+| **Intåget** | Grönt och gult i block, sedan en grön linje från mitten, de sista minuterna före nedsläpp. |
 | **Match pågår** | Glöden drar åt bärnsten och andas dubbelt så fort. |
 | **Slutspurt** | Tajt i slutet av tredje: hjärtslag vid lika, guldregn när Löven leder, anfallsvågor i underläge. |
 | **Paus** | Ett timglas som rinner ut mot mitten av listen. |
@@ -40,9 +42,13 @@ betyder att något står i vägen.
 | **MÅL** | Stroboskop och kometer, från 11 sekunder tidigt i matchen till 22 för det avgörande. |
 | **Motståndarmål** | Listen suckar: faller ihop och hämtar sig. |
 | **Segerdans** | Guld och grönt jagar ut från mitten när slutsignalen går och Löven vunnit. |
+| **Segerläget** | Lugna guldkometer i tre timmar efter vinsten, sedan de gröna kometerna. |
 | **Uppdaterar** | En gul stapel som fylls med nedladdningen. |
 | **Setup** | Grön puls — anslut med mobilen. |
 | **Ingen data** | Svagt rött andetag — SHL svarar inte. |
+
+Mellan matcherna kan glöden bytas mot de gröna kometerna, intågets block
+eller linje, eller en växling mellan dem.
 
 Varje läge, och varför det ser ut som det gör, finns i
 [Ljusspråket →](docs/GLODEN.md)
