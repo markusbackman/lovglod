@@ -544,4 +544,7 @@ def bygg():
         bpy.ops.render.render(animation=True)
 
 
-bygg()
+# Som skript (blender -P) bygger och renderar den. Importerad — som Matchdag
+# gör, för att sätta ihop samma lampa — gör den ingenting förrän den anropas.
+if __name__ == "__main__":
+    bygg()

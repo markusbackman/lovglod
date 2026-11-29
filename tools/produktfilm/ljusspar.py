@@ -17,6 +17,9 @@ samma karaktär, och slumpen är seedad så att filmen blir likadan varje gång.
 ljusspar.png har en rad per filmruta och en kolumn per diod — en snabb koll
 av hela tidslinjen utan att rendera något.
 
+Manuset är produktfilmens manus.py om inget annat ges. Andra filmer
+(tools/match-day-movie) skickar in sitt eget till rakna_ut().
+
 Inga beroenden utanför Pythons standardbibliotek; scen.py importerar samma
 modul inifrån Blender.
 """
@@ -31,7 +34,6 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import manus  # noqa: E402
 
 # ── include/config.h ─────────────────────────────────────────────────────────
 # Antalet dioder är en inställning i lampan (ledCount på statussidan).
@@ -372,8 +374,19 @@ def hsv_green():
     return lov_green(170)
 
 
-def rakna_ut():
-    """Alla filmrutor: lista[ruta][diod] = [r, g, b] i 0–255, före ljusstyrka."""
+def standardmanus():
+    import manus  # produktfilmens, i samma katalog
+    return manus
+
+
+def rakna_ut(manus=None):
+    """Alla filmrutor: lista[ruta][diod] = [r, g, b] i 0–255, före ljusstyrka.
+
+    `manus` är en modul (eller något med samma namn) med FPS, LANGD_S, LJUS och
+    antal_rutor(); utan den produktfilmens. Ett läge i LJUS kan ha
+    parametern `tona_s`: då tonar det över från läget före under så många
+    sekunder, som firmwaren gör när standbyeffekten byts (IDLE_XFADE_MS)."""
+    manus = manus or standardmanus()
     lampa = Lampa()
     ljus = manus.LJUS
     rutor = []
@@ -386,9 +399,21 @@ def rakna_ut():
         k = max(i for i, (s, _, _) in enumerate(ljus) if s <= t)
         start, lage, p = ljus[k]
         slut = ljus[k + 1][0] if k + 1 < len(ljus) else manus.LANGD_S
-        getattr(lampa, "draw_" + lage)(p, dt, t - start, slut - start)
+        tona = p.get("tona_s", 0)
+        if k and t - start < tona:
+            # Båda lägena ritas, och det gamla blandas ut. Det nya lägets
+            # dioder blir kvar i lampan, så att det fortsätter därifrån.
+            fstart, flage, fp = ljus[k - 1]
+            getattr(lampa, "draw_" + flage)(fp, dt, t - fstart, start - fstart)
+            fore = [list(c) for c in lampa.leds]
+            getattr(lampa, "draw_" + lage)(p, dt, t - start, slut - start)
+            andel = smooth((t - start) / tona) * 255
+            visas = [blend(fore[i], lampa.leds[i], andel) for i in range(N)]
+        else:
+            getattr(lampa, "draw_" + lage)(p, dt, t - start, slut - start)
+            visas = lampa.leds
         if steg % steg_per_ruta == 0:
-            rutor.append([list(c) for c in lampa.leds])
+            rutor.append([list(c) for c in visas])
     return rutor
 
 
@@ -413,7 +438,8 @@ def skriv_png(rutor, sokvag, skala=6):
 
 
 if __name__ == "__main__":
-    rutor = rakna_ut()
+    manus = standardmanus()
+    rutor = rakna_ut(manus)
     if "--ascii" in sys.argv:
         tecken = " .:-=+*#%@"
         for i, r in enumerate(rutor[:: manus.FPS // 3]):
