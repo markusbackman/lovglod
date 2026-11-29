@@ -1,6 +1,5 @@
 #include "shl.h"
 #include "config.h"
-#include "trace.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -49,9 +48,7 @@ bool httpGetOnce(const char *base, const String &path, String &body, size_t maxB
     http.addHeader("User-Agent", "Mozilla/5.0 (compatible; LovGlod/" FW_VERSION ")");
     http.addHeader("Accept", "application/json");
 
-    const uint32_t t0 = millis();
     const int code = http.GET();
-    TRACE("[api] GET %s → %d på %lu ms\n", path.c_str(), code, millis() - t0);
     if (code != HTTP_CODE_OK) {
         gLastError = "HTTP " + String(code) + " " + path;
         http.end();
@@ -60,7 +57,6 @@ bool httpGetOnce(const char *base, const String &path, String &body, size_t maxB
 
     body = http.getString();
     http.end();
-    TRACE("[api]   %u byte, totalt %lu ms\n", body.length(), millis() - t0);
 
     if (body.length() > maxBytes) body.remove(maxBytes);
     return true;
@@ -192,9 +188,7 @@ ChunkState gChunkState = ChunkState::Size;
 String     gChunkHdr;
 uint32_t   gChunkLeft  = 0;
 
-uint32_t gSseFrames     = 0;
 uint32_t gSseReconnects = 0;
-uint32_t gSseComments   = 0;
 
 constexpr size_t SSE_MAX = 8192;
 
@@ -247,7 +241,6 @@ void readLiveInfo(JsonVariantConst doc, time_t eventUtc) {
         // Avgjord är slutgiltigt. En server som släpar kan annars kasta
         // tillbaka lampan till övertid mitt i segerdansen.
         if (st != GameState::Unknown && st != gInfo.state && gInfo.state != GameState::Decided) {
-            TRACE("[läge] %s (period %u, %u s)\n", ls, gInfo.period, gInfo.elapsedS);
             gInfo.prevState = gInfo.state;
             gInfo.state     = st;
             gInfo.stateRxMs = millis();
@@ -283,7 +276,6 @@ void readLiveInfo(JsonVariantConst doc, time_t eventUtc) {
         const bool us = strcmp(ev["eventTeam"]["teamCode"] | "", SHL_TEAM_CODE) == 0;
         decayShots();
         (us ? gShotsUs : gShotsThem) += 1.0f;
-        TRACE("[skott] %s (#%d)\n", us ? "Björklöven" : "motståndaren", id);
     }
 }
 
@@ -291,14 +283,11 @@ bool sseConnect() {
     gSse.stop();
     configureTls(gSse);
 
-    const uint32_t t0 = millis();
     if (!gSse.connect(SHL_LIVE_HOST, 443)) {
         gLastError = "SSE: kunde inte ansluta till " SHL_LIVE_HOST ":443";
-        TRACE("[sse] anslutning MISSLYCKADES efter %lu ms\n", millis() - t0);
         gSseRetryAt = millis() + 15000;
         return false;
     }
-    TRACE("[sse] ansluten på %lu ms, uuid=%s\n", millis() - t0, gSseGameUuid.c_str());
 
     String req = "GET /live/game";
     if (gSseGameUuid.length()) req += "?gameUuid=" + gSseGameUuid;
@@ -330,7 +319,6 @@ bool sseConnect() {
 
 // En header-rad. Första raden är statusraden.
 void sseHeaderLine(const String &line, bool first) {
-    TRACE("[sse] < %s\n", line.c_str());
     if (first) {
         gSseStatusOk = line.startsWith("HTTP/1.1 200") || line.startsWith("HTTP/1.0 200");
         if (!gSseStatusOk) gLastError = "SSE: " + line;
@@ -343,20 +331,13 @@ void sseHeaderLine(const String &line, bool first) {
 
 // Tolkar en komplett SSE-händelse. Sant om den bar en ställning.
 bool sseDispatch(LiveScore &out) {
-    gSseFrames++;
     gLastRaw = gSseData.substring(0, 900);
     if (gSseData.indexOf("\"liveState\":\"unknown\"") < 0) gSseGood = true;
-
-    TRACE("[sse] ram #%lu event=%s len=%u: %.200s%s\n", (unsigned long)gSseFrames,
-          gSseEvent.length() ? gSseEvent.c_str() : "-", gSseData.length(), gSseData.c_str(),
-          gSseData.length() > 200 ? " …" : "");
 
     bool got = false;
     JsonDocument doc;
     const DeserializationError err = deserializeJson(doc, gSseData);
-    if (err) {
-        TRACE("[sse] JSON-FEL: %s\n", err.c_str());
-    } else {
+    if (!err) {
         // Eftersläpning: updatedTime (UTC) på nya händelser mot klockan. En
         // frisk server ligger på ~20 s; de som hängt sig glider iväg i minuter
         // och skickar samma händelser om och om igen.
@@ -376,8 +357,6 @@ bool sseDispatch(LiveScore &out) {
             if (!first) {
                 if (lag > 90) gSseLagStrikes++; else gSseLagStrikes = 0;
             }
-            TRACE("[sse] ny händelse, eftersläpning %ld s%s\n", lag,
-                  first ? " (referens)" : lag > 90 ? " — FÖR SENT" : "");
         }
 
         readLiveInfo(doc.as<JsonVariantConst>(), ut);
@@ -386,9 +365,6 @@ bool sseDispatch(LiveScore &out) {
         if (findScorePair(doc.as<JsonVariantConst>(), h, a)) {
             out.valid = true; out.home = h; out.away = a;
             got = true;
-            TRACE("[sse] ställning i ramen: %d–%d\n", h, a);
-        } else {
-            TRACE("[sse] ingen ställning i ramen\n");
         }
     }
     gSseData  = "";
@@ -401,7 +377,7 @@ bool sseBodyByte(char c, LiveScore &out) {
     if (c == '\r') return false;
     if (c != '\n') {
         if (gSseLine.length() < SSE_MAX) gSseLine += c;
-        else if (gSseLine.length() == SSE_MAX) { TRACE("[sse] rad KAPAD vid %u byte\n", SSE_MAX); gSseLine += c; }
+        else if (gSseLine.length() == SSE_MAX) gSseLine += c;
         return false;
     }
 
@@ -413,15 +389,9 @@ bool sseBodyByte(char c, LiveScore &out) {
         String chunk = gSseLine.substring(5);
         if (chunk.startsWith(" ")) chunk.remove(0, 1);
         if (gSseData.length() + chunk.length() <= SSE_MAX) gSseData += chunk;
-        else TRACE("[sse] data KAPAD, ram över %u byte\n", SSE_MAX);
     } else if (gSseLine.startsWith("event:")) {
         gSseEvent = gSseLine.substring(6);
         gSseEvent.trim();
-    } else if (gSseLine[0] == ':') {
-        gSseComments++;
-        TRACE("[sse] kommentar/heartbeat: %.60s\n", gSseLine.c_str());
-    } else if (!gSseLine.startsWith("id:") && !gSseLine.startsWith("retry:")) {
-        TRACE("[sse] okänd rad: %.120s\n", gSseLine.c_str());
     }
     gSseLine = "";
     return got;
@@ -518,8 +488,6 @@ bool fetchOngoingGame(NextGame &out) {
             out.awayCode = plainCode(gv["awayTeam"]["code"]);
             out.startUtc = start;
             out.homeIsUs = out.homeCode == SHL_TEAM_CODE;
-            TRACE("[shl] pågående match %s (%s – %s)\n", out.uuid.c_str(),
-                  out.homeCode.c_str(), out.awayCode.c_str());
             return true;
         }
     }
@@ -596,7 +564,6 @@ bool pollLiveScore(const String &gameUuid, LiveScore &out) {
     JsonDocument doc;
     if (const DeserializationError err = deserializeJson(doc, body)) {
         gLastError = "JSON game-overview";
-        TRACE("[poll] JSON-FEL: %s (%u byte)\n", err.c_str(), body.length());
         return false;
     }
 
@@ -604,17 +571,14 @@ bool pollLiveScore(const String &gameUuid, LiveScore &out) {
     JsonVariantConst g = doc["gameOverview"].as<JsonVariantConst>();
     if (g.isNull()) g = doc.as<JsonVariantConst>();
     if (gameUuid != (g["gameUuid"] | "")) {
-        TRACE("[poll] fel match i svaret: %.80s\n", body.c_str());
         return false;
     }
 
     int h = -1, a = -1;
     if (!findScorePair(g, h, a)) {
-        TRACE("[poll] ingen ställning i game-overview: %.120s\n", body.c_str());
         return false;
     }
     out.valid = true; out.home = h; out.away = a;
-    TRACE("[poll] ställning %d–%d (%s)\n", h, a, g["state"] | "?");
     return true;
 }
 
@@ -677,7 +641,6 @@ bool ssePump(LiveScore &out) {
         else if (gSseLagStrikes >= 2)
             why = "servern släpar";
         if (why) {
-            TRACE("[sse] BYTER SERVER: %s\n", why);
             gSseReconnects++;
             gSseRetryAt = millis() + 15000;
             sseConnect();
@@ -690,9 +653,6 @@ bool ssePump(LiveScore &out) {
     // ett nytt lotteri om vilken server man hamnar på.
     if (!gSse.connected() || (millis() - gSseLastRx > 180000)) {
         if ((int32_t)(millis() - gSseRetryAt) < 0) return false;
-        TRACE("[sse] ÅTERANSLUTER (%s, tyst i %lu s, %lu ramar hittills)\n",
-              gSse.connected() ? "tystnad" : "tappad", (millis() - gSseLastRx) / 1000,
-              (unsigned long)gSseFrames);
         gSseReconnects++;
         gSseRetryAt = millis() + 15000;
         if (!sseConnect()) return false;
@@ -711,8 +671,6 @@ bool ssePump(LiveScore &out) {
             if (c != '\n') { if (gSseLine.length() < 512) gSseLine += c; continue; }
             if (gSseLine.length() == 0) {           // tom rad = slut på headers
                 gSseHeaders = true;
-                TRACE("[sse] headers klara: status %s, %s\n", gSseStatusOk ? "200" : "FEL",
-                      gSseChunked ? "chunked" : "ej chunked");
                 if (!gSseStatusOk) { gSse.stop(); gSseRetryAt = millis() + 15000; return false; }
             } else {
                 sseHeaderLine(gSseLine, gSseHeaderLines++ == 0);
@@ -729,7 +687,6 @@ bool ssePump(LiveScore &out) {
                     gChunkLeft = strtoul(gChunkHdr.c_str(), nullptr, 16);   // stannar vid \r eller ;
                     gChunkHdr  = "";
                     if (gChunkLeft == 0) {
-                        TRACE("[sse] servern avslutade strömmen (0-chunk)\n");
                         gSse.stop();
                         return got;
                     }
@@ -752,11 +709,8 @@ bool ssePump(LiveScore &out) {
     return got;
 }
 
-uint32_t sseFrames()     { return gSseFrames; }
 uint32_t sseReconnects() { return gSseReconnects; }
 uint32_t httpErrors()    { return gHttpErrors; }
-uint32_t sseComments()   { return gSseComments; }
-uint32_t sseSilentMs()   { return gSseActive ? millis() - gSseLastRx : 0; }
 
 String apiBaseUrl()  { return API_BASE; }
 String liveBaseUrl() { return LIVE_BASE; }

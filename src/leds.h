@@ -157,7 +157,6 @@ void clearPendingGoals();
 // ett anrop till redan låst läge spelar upp t.ex. uppstartssvepet igen.
 void lockMode(LedMode m);
 void unlockMode();
-bool locked();
 
 // Lampläget (Av / Bara match): tonar ner listen till svart över LAMP_FADE_MS,
 // och upp igen. Effekterna fortsätter ritas under, så listen tänds mitt i det

@@ -933,9 +933,7 @@ void handleDebug() {
     server.send(200, "text/html; charset=utf-8", p);
 }
 
-// Tolkar en push. Delas av POST /push och diagnostikbyggets seriekrok, så att
-// en inspelning som spelas upp över USB går genom exakt samma tolkning som den
-// som kommer över nätet. Falskt vid trasig JSON, med felet i err.
+// Tolkar en push från POST /push. Falskt vid trasig JSON, med felet i err.
 bool parsePush(const String &body, PushState &p, String &err) {
     JsonDocument doc;
     const DeserializationError de = deserializeJson(doc, body);
@@ -1115,24 +1113,12 @@ void loop() {
     server.handleClient();
 }
 
-bool isAccessPoint()          { return gApMode; }
 bool credentialsSubmitted()   { return gSubmitted; }
 bool refreshRequested()       { return gRefresh; }
 void clearRefresh()           { gRefresh = false; }
 bool pushPending()            { return gPushPending; }
 PushState takePush()          { gPushPending = false; return gPush; }
 
-#ifdef LIVE_TRACE
-// Seriekabeln är sin egen port: den som sitter i USB-uttaget kan redan flasha
-// om lampan, så felsökningsläget behöver inte fråga en gång till.
-bool pushFromSerial(const String &body, String &err) {
-    PushState p;
-    if (!parsePush(body, p, err)) return false;
-    gPush        = p;
-    gPushPending = true;
-    return true;
-}
-#endif
 bool demoPending()            { return gDemoKey != 0; }
 char takeDemo()               { const char k = gDemoKey; gDemoKey = 0; return k; }
 

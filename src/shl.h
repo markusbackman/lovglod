@@ -93,11 +93,8 @@ String liveBaseUrl();
 const String &lastRawFrame();
 const String &lastError();
 
-// Räknare för diagnostikloggen.
-uint32_t sseFrames();
+// Räknare för telemetrin.
 uint32_t sseReconnects();
 uint32_t httpErrors();      // misslyckade GET mot SHL sedan start
-uint32_t sseComments();
-uint32_t sseSilentMs();
 
 }  // namespace Shl

@@ -4,7 +4,6 @@
 #include <freertos/task.h>
 #include <esp_task_wdt.h>
 #include "leds.h"
-#include "trace.h"
 #include "config.h"
 
 namespace {
@@ -882,7 +881,6 @@ void renderFrame() {
             gPendingImp[i - 1] = gPendingImp[i];
         }
         gPendingCount--;
-        TRACE("[led] köat mål tänds nu, vikt %u (%u kvar i kön)\n", imp, gPendingCount);
         fireGoal(now, imp);
     }
 
@@ -1081,7 +1079,6 @@ void lockMode(LedMode m) {
 }
 
 void unlockMode() { Guard g; gLocked = false; }
-bool locked()     { Guard g; return gLocked; }
 
 LedMode mode() { Guard g; return gMode; }
 

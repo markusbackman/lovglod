@@ -29,7 +29,6 @@
 #include "updater.h"
 #include "netcheck.h"
 #include "telemetry.h"
-#include "trace.h"
 
 // Skjuter upp OTA-kvittensen. Arduino-kärnan kvitterar annars redan i
 // initArduino() (cores/esp32/esp32-hal-misc.c), alltså innan setup() ens körts,
@@ -76,10 +75,6 @@ static bool      gReplayDanced      = false;  // segerdansen tagen i uppspelning
 static bool      gDataOk            = true;   // false när SHL inte svarar alls
 static bool      gFirstFetchPending = false;  // första hämtningen visar förlopp
 static uint32_t  gNextResultPoll    = 0;      // tät koll efter matchens slut
-#ifdef LIVE_TRACE
-static bool      gSerialPush        = false;  // pushen kom över USB, se serialPushLine()
-static bool      gSerialAck         = false;  // kvittens väntar på att pushen tillämpas
-#endif
 
 static void resetMood();                      // matchljuset, se nedan
 
@@ -345,96 +340,8 @@ static bool demoKey(char c) {
     return false;
 }
 
-#ifdef LIVE_TRACE
-// ── Push över seriekabeln (bara diagnostikbygget) ───────────────────────────
-// Stresstestet (tools/stresstest.py) når lampan bara över USB. En rad som börjar
-// med { är en push i samma format som POST /push och går genom samma tolkning
-// och samma applyPush() i loopen. Kvittensen, "[push] ok", skrivs först när
-// loopen tillämpat pushen — inte när raden lästs — så värden vet att nästa
-// ram inte skriver över en som ännu inte hunnit verka. Värden väntar in den
-// innan nästa rad; under ett TLS-handslag kan det dröja sekunder, och så
-// länge ligger det som hunnit komma i den förstorade mottagningsbufferten.
-//
-// En rad som börjar med @ är ett direktkommando till listen för sådant ingen
-// push kan åstadkomma: "@kö N MS" köar N mål bakom en fördröjning på MS ms,
-// fler än GOAL_QUEUE_MAX om man vill, oberoende av tv-fördröjningen i NVS.
-static const size_t   SERIAL_LINE_MAX  = 8192;
-static const uint32_t SERIAL_LINE_IDLE = 2000;   // ms utan tecken → raden är trasig
-
-// Läser resten av raden. Falskt om den blev för lång eller tog slut mitt i —
-// då är den redan slängd fram till radslutet, eller till tystnaden.
-static bool readSerialLine(String &out, const char *&why) {
-    out = "";
-    out.reserve(1024);
-    bool     tooLong = false;
-    uint32_t last    = millis();
-    for (;;) {
-        while (Serial.available()) {
-            const char c = Serial.read();
-            last = millis();
-            if (c == '\n') {
-                if (tooLong) why = "för lång rad";
-                return !tooLong;
-            }
-            if (c == '\r') continue;
-            if (out.length() < SERIAL_LINE_MAX) out += c;
-            else tooLong = true;
-        }
-        if (millis() - last > SERIAL_LINE_IDLE) {
-            why = tooLong ? "för lång rad" : "raden tog slut utan radslut";
-            return false;
-        }
-        delay(1);
-    }
-}
-
-static void serialQueueGoals(const String &line) {
-    int  n  = 0;
-    long ms = 0;
-    if (sscanf(line.c_str(), "@kö %d %ld", &n, &ms) != 2 || n < 1 || n > 40 || ms < 1) {
-        Serial.println("[diag] fel: väntade \"@kö N MS\"");
-        return;
-    }
-    for (int i = 0; i < n; i++)
-        Leds::triggerGoal((uint32_t)ms + i * 150, (uint8_t)(i * 255 / n));
-    Leds::sigh((uint32_t)ms / 2);
-    Serial.printf("[diag] ok kö=%u\n", Leds::pendingGoals());
-}
-
-// Sant om raden var vår. Står en push redan på tur lämnas nästa kvar i
-// bufferten tills loopen tagit den förra, så ingen ram skrivs över.
-static bool serialPushLine() {
-    const int first = Serial.peek();
-    if (first != '{' && first != '@') return false;
-    if (first == '{' && Portal::pushPending()) return true;
-
-    String      line;
-    const char *why = "";
-    if (!readSerialLine(line, why)) {
-        Serial.printf("[push] fel: %s\n", why);
-        return true;
-    }
-    if (first == '@') {
-        serialQueueGoals(line);
-        return true;
-    }
-
-    String err;
-    if (!Portal::pushFromSerial(line, err)) {
-        Serial.printf("[push] fel: json: %s\n", err.c_str());
-        return true;
-    }
-    gSerialPush = true;
-    gSerialAck  = true;
-    return true;
-}
-#endif
-
 static void handleSerialCommands() {
     if (!Serial.available()) return;
-#ifdef LIVE_TRACE
-    if (serialPushLine()) return;
-#endif
     const char c = Serial.read();
     while (Serial.available()) Serial.read();     // släng resten av raden
 
@@ -931,24 +838,19 @@ static const char *moodStateText(LedMode m) {
 }
 
 // Jämför ny ställning mot den gamla och fyrar av vid mål.
-static void applyScore(const LiveScore &fresh, const char *src = "push") {
-    TRACE("[score] %s: %d–%d (förra %s%d–%d)\n", src, fresh.home, fresh.away,
-          gScore.valid ? "" : "okalibrerad ", gScore.home, gScore.away);
+static void applyScore(const LiveScore &fresh) {
     if (!fresh.valid || fresh.home < 0 || fresh.away < 0) return;
 
     status.liveScore = gNext.homeCode + " " + String(fresh.home) + " – " +
                        String(fresh.away) + " " + gNext.awayCode;
 
     if (!gScore.valid) {          // första avläsningen: bara kalibrera
-        TRACE("[score] kalibrerad på %d–%d, inget mål\n", fresh.home, fresh.away);
         gScore = fresh;
         // Efter en omstart mitt i matchen: ställningen vi redan firat går före
         // en äldre från en server som släpar. Annars tänds samma mål igen.
         if (settings.liveUuid == gNext.uuid && settings.liveScoreHome >= 0) {
             gScore.home = max(gScore.home, (int)settings.liveScoreHome);
             gScore.away = max(gScore.away, (int)settings.liveScoreAway);
-            TRACE("[score] sparad ställning %d–%d → kalibrerad på %d–%d\n",
-                  settings.liveScoreHome, settings.liveScoreAway, gScore.home, gScore.away);
         }
         settings.noteLiveScore(gScore.home, gScore.away);
         queueShownScore(gNext.homeIsUs ? gScore.home : gScore.away,
@@ -968,8 +870,6 @@ static void applyScore(const LiveScore &fresh, const char *src = "push") {
                        String(gScore.away) + " " + gNext.awayCode;
     if (settings.liveUuid == gNext.uuid) settings.noteLiveScore(gScore.home, gScore.away);
 
-    if (dHome < 0 || dAway < 0)
-        TRACE("[score] STÄLLNINGEN GICK NER (dH=%d dA=%d) — bortdömt mål?\n", dHome, dAway);
     if (dHome <= 0 && dAway <= 0) return;   // rättelse eller oförändrat
 
     const int ourGoals   = gNext.homeIsUs ? dHome : dAway;
@@ -979,8 +879,6 @@ static void applyScore(const LiveScore &fresh, const char *src = "push") {
     // för alla i rummet innan det syns på skärmen.
     const uint32_t delayMs = (uint32_t)settings.goalDelayS * 1000;
 
-    TRACE("[score] dH=%d dA=%d, vi är %s → våra %d, deras %d\n", dHome, dAway,
-          gNext.homeIsUs ? "hemma" : "borta", ourGoals, theirGoals);
     const int ours   = gNext.homeIsUs ? gScore.home : gScore.away;
     const int theirs = gNext.homeIsUs ? gScore.away : gScore.home;
     queueShownScore(ours, theirs, delayMs);
@@ -1030,13 +928,13 @@ static void serviceLive() {
     if (!inWindow) return;
 
     LiveScore fresh;
-    if (Shl::ssePump(fresh)) applyScore(fresh, "sse");
+    if (Shl::ssePump(fresh)) applyScore(fresh);
 
     // Reservpollning ifall SSE-strömmen är tyst eller formatet ändrats.
     if ((int32_t)(millis() - gNextLivePoll) >= 0) {
         gNextLivePoll = millis() + POLL_LIVE_FALLBACK_MS;
         LiveScore polled;
-        if (Shl::pollLiveScore(gNext.uuid, polled)) applyScore(polled, "poll");
+        if (Shl::pollLiveScore(gNext.uuid, polled)) applyScore(polled);
     }
 
     status.sseLive = Shl::sseConnected();
@@ -1050,10 +948,7 @@ static void serviceLive() {
         time(nullptr) >= gNext.startUtc + (time_t)(VICTORY_POLL_AFTER_MS / 1000) &&
         (int32_t)(millis() - gNextResultPoll) >= 0) {
         gNextResultPoll = millis() + VICTORY_POLL_MS;
-        TRACE("[seger] frågar played-games\n");
         refreshLastResult();
-        TRACE("[seger] senaste: %s, segerläge %s\n", status.lastResult.c_str(),
-              victoryActive() ? "PÅ" : "av");
     }
 }
 
@@ -1063,12 +958,7 @@ static void serviceLive() {
 static bool pushActive() {
     // Felsökningsläget av mitt i en lease avslutar push-läget direkt — alla tre
     // ställena i loopen frågar härigenom, så ingen väg tillbaka missas.
-#ifdef LIVE_TRACE
-    // En push över seriekabeln håller leasen själv, se serialPushLine().
-    const bool gate = settings.debugPush || gSerialPush;
-#else
     const bool gate = settings.debugPush;
-#endif
     return gate && gPushUntil != 0 &&
            (int32_t)(millis() - gPushUntil) < 0;
 }
@@ -1147,7 +1037,7 @@ static void applyPush(const PushState &p) {
         }
         for (JsonVariantConst f : doc.as<JsonArrayConst>()) {
             LiveScore fresh;
-            if (Shl::injectFrame(f, fresh) && p.live) applyScore(fresh, "uppspelning");
+            if (Shl::injectFrame(f, fresh) && p.live) applyScore(fresh);
         }
     }
 }
@@ -1165,9 +1055,6 @@ static void endPushMode() {
     gNext              = NextGame();
     gFetchNow          = true;
     gPushReplay        = false;
-#ifdef LIVE_TRACE
-    gSerialPush        = false;
-#endif
     Shl::resetLive();
     resetMood();
     Leds::clearPendingGoals();
@@ -1381,11 +1268,6 @@ static void serviceNightlyRestart() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 void setup() {
-#ifdef LIVE_TRACE
-    // Stresstestets pushar kommer över USB medan loopen kan stå sekunder i ett
-    // TLS-handslag. Kärnans 256 byte räcker inte ens till en ram.
-    Serial.setRxBufferSize(16384);
-#endif
     Serial.begin(115200);
     delay(200);
     Serial.println("\n\n== LövGlöd v" FW_VERSION " ==");
@@ -1404,14 +1286,6 @@ void setup() {
     Serial.printf("[boot] föregående omstart: %s\n", status.resetReason.c_str());
 
     settings.load();
-#ifdef LIVE_SEED_UUID
-    // Bara diagnostikbygget: lampan flashades mitt i en match, innan den hunnit
-    // spara matchen själv.
-    if (!settings.liveUuid.length())
-        settings.noteLiveGame(LIVE_SEED_UUID, LIVE_SEED_START, LIVE_SEED_HOME, LIVE_SEED_AWAY);
-    if (settings.liveUuid == LIVE_SEED_UUID && settings.liveScoreHome < 0)
-        settings.noteLiveScore(LIVE_SEED_SCORE_HOME, LIVE_SEED_SCORE_AWAY);
-#endif
     settings.noteBoot(esp_reset_reason() == ESP_RST_POWERON, status.resetAbnormal);
     Serial.printf("[boot] start nr %lu, %lu onormala omstarter sedan strömpåslag\n",
                   (unsigned long)settings.bootCount, (unsigned long)settings.abnormalBoots);
@@ -1439,41 +1313,7 @@ void setup() {
     else                    enterPortal(false);
 }
 
-#ifdef LIVE_TRACE
-static const char *modeName(LedMode m) {
-    static const char *n[] = {"BOOT", "PORTAL", "PORTAL_RETRY", "CONNECTING", "WORKING",
-                              "STANDBY", "LIVE", "GOAL", "VICTORY", "UPDATING", "ERROR",
-                              "INTERMISSION", "OVERTIME", "DANCE"};
-    return m < sizeof(n) / sizeof(n[0]) ? n[m] : "?";
-}
-
-// Lägesbyten på listen och en statusrad var 30:e sekund.
-static void traceTick() {
-    static LedMode  lastMode = LED_BOOT;
-    static uint32_t nextLine = 0;
-    if (Leds::mode() != lastMode) {
-        Serial.printf("[led] %s → %s\n", modeName(lastMode), modeName(Leds::mode()));
-        lastMode = Leds::mode();
-    }
-    if ((int32_t)(millis() - nextLine) < 0) return;
-    nextLine = millis() + 30000;
-    const time_t now = time(nullptr);
-    Serial.printf("[stat] %s  läge=%s fönster=%d sse=%d ramar=%lu återansl=%lu hb=%lu tyst=%lus  "
-                  "ställn=%s  kö=%u  heap=%u/%u kB  wifi=%d dBm  ledstack=%u\n",
-                  gTimeSynced ? formatLocal(now, "%H:%M:%S").c_str() : "--:--:--",
-                  modeName(Leds::mode()), gInLiveWindow, Shl::sseConnected(),
-                  (unsigned long)Shl::sseFrames(), (unsigned long)Shl::sseReconnects(),
-                  (unsigned long)Shl::sseComments(), Shl::sseSilentMs() / 1000,
-                  status.liveScore.c_str(), Leds::pendingGoals(),
-                  ESP.getFreeHeap() / 1024, ESP.getMinFreeHeap() / 1024, WiFi.RSSI(),
-                  (unsigned)Leds::stackFree());
-}
-#endif
-
 void loop() {
-#ifdef LIVE_TRACE
-    traceTick();
-#endif
     Portal::loop();
     serviceOtaValidation();
     handleSerialCommands();
@@ -1521,13 +1361,6 @@ void loop() {
 
             if (Portal::pushPending()) {
                 applyPush(Portal::takePush());
-#ifdef LIVE_TRACE
-                if (gSerialAck) {
-                    gSerialAck = false;
-                    Serial.printf("[push] ok kö=%u heap=%u\n", Leds::pendingGoals(),
-                                  ESP.getFreeHeap());
-                }
-#endif
             }
 
             // Portalen kan ha bytt datakälla eller bett om en ny hämtning. Släpp
@@ -1564,10 +1397,9 @@ void loop() {
 
             {
                 const bool manual = Updater::checkRequested();
-#if defined(LIVE_TRACE) || defined(NO_AUTO_OTA)
-                // Diagnostikbygget får inte ersätta sig självt med senaste release,
-                // och inte heller ett lokalt bygge med -DNO_AUTO_OTA som provas
-                // på en lampa över seriekabeln.
+#ifdef NO_AUTO_OTA
+                // Ett lokalt bygge med -DNO_AUTO_OTA som provas på en lampa över
+                // seriekabeln får inte ersätta sig självt med senaste release.
                 const bool due    = false;
 #else
                 const bool due    = Updater::checkDue();
