@@ -93,8 +93,15 @@ def summary(s: dict) -> dict:
     # En omstart är väntad om den sker inne i ett test som bad om den
     # (krasch- och strömtester). Alla andra är fel, var de än händer.
     expected = [t for t in tests if t.get("expect_restart")]
-    unexpected = [b for b in boots
-                  if not any(t["t0"] <= b["t"] <= t["t1"] + 5 for t in expected)]
+    # Att öppna serieporten startar om lampan (macOS, trots låg DTR/RTS), och
+    # fixturen väntar ut den innan första testet. Den första uppstarten före
+    # första testet är alltså riggens egen — bara den, inte fler.
+    first_t0 = min((t["t0"] for t in tests if t["outcome"] != "skipped"), default=None)
+    # Testets t0 sätts innan fixturen öppnar porten, så uppstarten loggas en
+    # bit efter t0 — räkna den första uppstarten inom 15 s från t0 som riggens.
+    opening = next((b for b in boots if first_t0 is not None and b["t"] < first_t0 + 15), None)
+    unexpected = [b for b in boots if b is not opening
+                  and not any(t["t0"] <= b["t"] <= t["t1"] + 5 for t in expected)]
     fps = [v for _, v in fps_series(samples) if v is not None]
     frames = samples[-1]["frames"] - samples[0]["frames"] if len(samples) > 1 else 0
     late = sum(max(0, b["late"] - a["late"]) for a, b in zip(samples, samples[1:])

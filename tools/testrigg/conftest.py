@@ -70,6 +70,7 @@ def lamp(request, cfg, out_dir, sim) -> Lamp:
     lp = Lamp(port, out_dir / "serie.log")
     request.config._rigg_lamp = lp
     time.sleep(0.3)
+    ready = None if sim else lp.wait_ready()
     if lp.has_protocol():
         lp.enable_test()
         s = lp.status()
@@ -78,7 +79,14 @@ def lamp(request, cfg, out_dir, sim) -> Lamp:
         request.config._rigg_meta.update(strip=st.get("strip"), count=st.get("count"))
         request.config._rigg_sampler = Sampler(lp)
     else:
-        request.config._rigg_meta.update(fw="(utan #-protokoll)", port=port)
+        # Äldre firmware (1.8.0, de släppta rc:erna): versionen ur tangenten i,
+        # så att körningen sparas och jämförs under rätt version.
+        try:
+            info = ready or lp.legacy_info()
+            request.config._rigg_meta.update(fw=info["fw"], port=port, protocol=False,
+                                             strip=info.get("strip"), count=info.get("count"))
+        except Exception:  # noqa: BLE001
+            request.config._rigg_meta.update(fw="okand", port=port, protocol=False)
     request.config._rigg_limits = dict(cfg.granser)
     yield lp
     if getattr(request.config, "_rigg_sampler", None):

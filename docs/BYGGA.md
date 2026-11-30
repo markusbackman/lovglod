@@ -24,7 +24,7 @@ automatiskt vid första bygget.
 
 ```bash
 pio run                 # bygg
-pio run -t upload       # flasha via USB — håll in BOOT, kortet har trasig auto-reset
+pio run -t upload       # flasha via USB
 pio device monitor      # seriell logg, 115200 baud
 ```
 
@@ -414,7 +414,7 @@ mjukvaruspärr, så där finns inget att skydda.
 Under utveckling är det alltså USB som gäller:
 
 ```bash
-pio run -t upload            # håll in BOOT — kortet har trasig auto-reset
+pio run -t upload
 ```
 
 ### Minne
@@ -502,7 +502,7 @@ och en CSRF-token i formulären.
 
 Notera också vad borttagandet av push kostar: en signerad uppdatering som
 startar och sedan visar sig trasig på något annat sätt än nedan kan bara lagas
-med en ny release eller över USB med BOOT-knappen intryckt.
+med en ny release eller över USB.
 
 ### Ny firmware på prov
 

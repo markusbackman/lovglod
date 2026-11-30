@@ -35,6 +35,10 @@ class LampError(RuntimeError):
     pass
 
 
+class _BrokenReply(LampError):
+    """Svaret kom men gick inte att tolka."""
+
+
 @dataclass
 class Line:
     t: float                 # time.time() när raden kom
@@ -85,6 +89,7 @@ class Lamp:
         self._clock = threading.Lock()          # ett kommando åt gången
         self._replies: queue.Queue[tuple[str, str, str]] = queue.Queue()
         self._stop = threading.Event()
+        self._proto: bool | None = None     # has_protocol, glöms vid varje uppstart
         self._cv = threading.Condition()
         self.lines: list[Line] = []
         self.events: list[Event] = []
@@ -174,6 +179,7 @@ class Lamp:
                     m = BOOT_RE.search(text)
                     if m:
                         self.boots.append(Boot(now, m.group(1)))
+                        self._proto = None
                         if self.want_test:
                             threading.Thread(target=self._rearm, daemon=True).start()
                     if CRASH_RE.search(text):
@@ -204,8 +210,25 @@ class Lamp:
         """En av de vanliga entangentskommandona (i, n, d, g, x ...)."""
         self.write(c)
 
+    # Kommandon som bara läser och därför tål att skickas en gång till.
+    _READ_ONLY = frozenset({"ping", "status", "settings", "frame", "marks", "help"})
+
     def cmd(self, line: str, timeout: float = 4.0) -> dict:
-        """Skickar '#<line>' och väntar på svaret. Kastar LampError vid #err."""
+        """Skickar '#<line>' och väntar på svaret. Kastar LampError vid #err.
+
+        Ett läsande kommando vars svar inte går att tolka skickas en gång till:
+        en loggrad från en annan task i lampan kunde förr klyva svarsraden
+        (1.9.0-dev.k5, #frame). Firmware från 1.9.0-dev.k7 skriver varje rad
+        hel, så omförsöket är bara för äldre versioner."""
+        try:
+            return self._cmd_once(line, timeout)
+        except _BrokenReply as e:
+            if line.split()[0] not in self._READ_ONLY:
+                raise
+            self._note(f"[rigg] {e} — försöker igen")
+            return self._cmd_once(line, timeout)
+
+    def _cmd_once(self, line: str, timeout: float) -> dict:
         name = line.split()[0]
         if line.startswith("wifi drop"):
             self._note(f"[rigg] {line}")
@@ -229,7 +252,7 @@ class Lamp:
                 try:
                     return json.loads(payload) if payload else {}
                 except json.JSONDecodeError as e:
-                    raise LampError(f"#{line}: trasig JSON ({e}): {payload[:200]}") from e
+                    raise _BrokenReply(f"#{line}: trasig JSON ({e}): {payload[:200]}") from e
 
     def try_cmd(self, line: str, timeout: float = 4.0) -> dict | None:
         try:
@@ -255,8 +278,52 @@ class Lamp:
         self.cmd("test on")
 
     def has_protocol(self) -> bool:
-        """Falskt på en firmware från före testriggen (t.ex. 1.8.0)."""
-        return self.try_cmd("ping", timeout=2) is not None
+        """Falskt på en firmware från före testriggen (t.ex. 1.8.0). Frågar en
+        gång per uppstart: 1.8.0 läser bara första tecknet av det som väntar och
+        slänger resten, så en #ping strax före en tangent äter upp tangenten."""
+        if self._proto is None:
+            # Vänta på ett av de två svaren i stället för en kort timeout: loop()
+            # kan vara upptagen i sekunder (första SHL-hämtningen), och en
+            # sen #ok ping fick förr hela körningen att räknas som 1.8.0.
+            # Äldre firmware svarar på en okänd rad med tangentlistan.
+            for _ in range(2):
+                m0 = self.mark()
+                self.write("#ping\n")
+                try:
+                    ln = self.wait_line_at(r"^#(ok|err) ping|kommandon:", 15, since=m0)
+                except LampError:
+                    continue
+                self._proto = ln.text.startswith("#")
+                if not self._proto:
+                    time.sleep(0.5)         # låt #ping:en tas om hand ensam
+                break
+            else:
+                self._proto = False
+        return bool(self._proto)
+
+    def wait_ready(self, timeout: float = 60) -> dict:
+        """Väntar tills loop() läser serieporten. Att öppna porten startar om
+        lampan, och setup() (WiFi, nätverkstestet) tar upp mot 15 s innan
+        tangenterna läses. Tangenten i finns i alla versioner.
+
+        Lampan svarar på i medan den ansluter, men läser sedan inget under
+        nätverkstestet — och 1.8.0 tar bara första tecknet av det som väntat
+        under tiden. Klar är den först när svaret har en IP och läget inte är
+        Ansluter."""
+        deadline = time.time() + timeout
+        last: Exception | str | None = None
+        while time.time() < deadline:
+            try:
+                info = self.legacy_info(timeout=5)
+            except LampError as e:
+                last = e
+                continue
+            if info["ip"] not in ("", "0.0.0.0") and info["state"] != "Ansluter":
+                time.sleep(0.5)
+                return info
+            last = f"läge {info['state']}, IP {info['ip']}"
+            time.sleep(2)
+        raise LampError(f"lampan läste inte serieporten inom {timeout:g} s ({last})")
 
     def mark(self) -> int:
         """Ett märke att jämföra med: index i lines/events/boots/crashes."""
@@ -357,6 +424,21 @@ class Lamp:
                 return s
             time.sleep(1)
         raise LampError(f"lampan kom inte online inom {timeout:g} s")
+
+    def legacy_restart(self, timeout: float = 40) -> float:
+        """Tangenten r, tills lampan säger att den startar om. 1.8.0 läser bara
+        första tecknet av det som väntat medan loop() var upptagen (första
+        SHL-hämtningen tar sekunder), så ett r bakom en #ping slängs. Ger tiden
+        då lampan kvitterade."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            m0 = self.mark()
+            self.key("r")
+            try:
+                return self.wait_line_at(r"\[cmd\] startar om", 4, since=m0).t
+            except LampError:
+                continue
+        raise LampError(f"lampan startade inte om på r inom {timeout:g} s")
 
     def legacy_info(self, timeout: float = 4) -> dict:
         """Tangenten i, som alla versioner har. Det enda 1.8.0 kan svara på."""

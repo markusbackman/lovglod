@@ -16,18 +16,29 @@ from rigg.config import firmware_define
 pytestmark = pytest.mark.boot
 
 
-def test_uppstart_mjuk(proto, metric, cfg, note):
-    """Tre mjuka omstarter (#crash restart), som den nattliga omstarten och
-    en OTA. Mäter varje uppstart."""
+def test_uppstart_mjuk(lamp, metric, cfg, note):
+    """Tre mjuka omstarter, som den nattliga omstarten och en OTA. Mäter varje
+    uppstart. Går på alla versioner: firmware med testriggen startas om med
+    #crash restart och mäts även med milstolparna, äldre (1.8.0 och de
+    släppta rc:erna) med tangenten r och mäts ur loggen. Ingen plugg behövs."""
+    proto = lamp.has_protocol()
+    limit = cfg.grans("uppkoppling_max_s", 60)
     rounds = []
     for _ in range(3):
         t0 = time.time()
-        proto.cmd("crash restart")
-        boot = proto.wait_boot(20, since=t0)
-        vals = uppstart.record_boot(proto, boot, metric, protocol=True,
-                                    timeout=cfg.grans("uppkoppling_max_s", 60) + 30)
+        if proto:
+            lamp.cmd("crash restart")
+        else:
+            t0 = lamp.legacy_restart()
+        boot = lamp.wait_boot(20, since=t0)
+        vals = uppstart.record_boot(lamp, boot, metric, protocol=proto, timeout=limit + 30)
+        assert "logg.schema_ms" in vals or "uppstart.schema_ms" in vals, \
+            f"lampan kom inte fram till nästa match inom {limit + 30} s efter omstarten"
         rounds.append(uppstart.fmt(vals))
-        proto.wait_online(cfg.grans("uppkoppling_max_s", 60))
+        if proto:
+            lamp.wait_online(limit)
+        else:
+            time.sleep(5)                      # låt första hämtningen landa
     for r in rounds:
         note(r)
 
