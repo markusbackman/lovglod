@@ -128,6 +128,8 @@ void triggerGoal(uint32_t delayMs = 0, uint8_t importance = GOAL_TEST_IMPORTANCE
 
 // Motståndarmål: listen suckar — faller ihop mot mörker och hämtar sig. Köas
 // med samma tv-fördröjning som våra mål, så att den inte avslöjar något heller.
+// En suck per anrop: den väntar tills inget målfyrverkeri pågår och förra
+// sucken klingat av, så att varje motståndarmål syns för sig.
 void sigh(uint32_t delayMs = 0);
 
 // Matchläget för LED_LIVE, LED_INTERMISSION och LED_OVERTIME.

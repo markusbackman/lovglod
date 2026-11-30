@@ -156,8 +156,11 @@ uint32_t  gPrevFrame     = 0;        // för fasackumulatorerna nedan
 float     gHeartPhase    = 0;        // varv, bara bråkdelen används
 float     gWavePhase     = 0;
 uint32_t  gSighStart     = 0;        // 0 = ingen suck
-uint32_t  gSighAt        = 0;        // köad suck (tv-fördröjning)
-bool      gSighPending   = false;
+// Suckar som väntar, i tidsordning: på tv-fördröjningen, på att ett
+// målfyrverkeri tar slut eller på att förra sucken klingat av. En kö och inte
+// en flagga — två motståndarmål inom fördröjningen är två suckar, inte en.
+uint32_t  gSighAt[GOAL_QUEUE_MAX];
+uint8_t   gSighCount     = 0;
 
 bool      gLocked     = false;      // demoläge: app-logiken får inte byta läge
 LedMode   gLockedMode = LED_STANDBY;
@@ -652,6 +655,12 @@ uint32_t gCdAt    = 0;
 float    gCdBeam[COUNTDOWN_BEAMS];   // varje strålkastares fas, radianer
 float    gCdFlash = 0;               // blixtarnas fas, varv
 
+// Med fryst klocka (testriggen) börjar nedräkningen alltid här i stället för
+// på den verkliga tiden kvar till matchen: den går på väggklockan och skulle
+// ge olika bildrutor från gång till gång. Tio minuter före, så att svepen,
+// blixtarna och gnistorna kommer med allihop.
+constexpr float COUNTDOWN_TEST_LEFT_S = 600;
+
 // 0 långt före, 1 vid intåget. Tre raka steg, se config.h.
 float countdownHeat(float left) {
     if (left >= 3600) return 0.45f * clampf(1 - (left - 3600) / (COUNTDOWN_S - 3600.0f));
@@ -924,11 +933,6 @@ void renderFrame() {
     if (gMode == LED_DANCE && now - gModeSince >= DANCE_MS)
         forceMode(gLocked ? gLockedMode : LED_VICTORY);
 
-    if (gSighPending && (int32_t)(now - gSighAt) >= 0) {
-        gSighPending = false;
-        startSigh();
-    }
-
     // Köade mål vars tv-fördröjning gått ut. Flera kan förfalla samma bildruta;
     // fireGoal() staplar dem då precis som två snabba mål i realtid.
     while (gPendingCount && (int32_t)(now - gPendingAt[0]) >= 0) {
@@ -939,6 +943,17 @@ void renderFrame() {
         }
         gPendingCount--;
         fireGoal(now, imp);
+    }
+
+    // Köade suckar, efter målen ovan. Sucken syns aldrig över ett fyrverkeri
+    // (se applySigh nedan), och en ny suck ovanpå en pågående blir en. Kommer
+    // båda lagens mål i samma ställning (2–0 → 3–1) tänds målet först och
+    // sucken när fyrverkeriet är slut — en reaktion per mål, båda synliga.
+    if (gSighCount && (int32_t)(now - gSighAt[0]) >= 0 && gMode != LED_GOAL &&
+        (!gSighStart || now - gSighStart >= SIGH_MS)) {
+        for (uint8_t i = 1; i < gSighCount; i++) gSighAt[i - 1] = gSighAt[i];
+        gSighCount--;
+        startSigh();
     }
 
     switch (gMode) {
@@ -1208,18 +1223,32 @@ void triggerGoal(uint32_t delayMs, uint8_t importance) {
 
 void sigh(uint32_t delayMs) {
     Guard g;
-    if (delayMs) {
-        gSighAt      = clk() + delayMs;
-        gSighPending = true;
-    } else {
+    // Även utan fördröjning går sucken via kön: rendertasken tänder den när
+    // inget fyrverkeri pågår och förra sucken är slut, oftast nästa bildruta.
+    if (gSighCount >= GOAL_QUEUE_MAX) {
+        // Som målkön: hellre en suck för mycket i otid än att tappa kön.
+        Serial.println("[led] suckkön full — suckar direkt");
         startSigh();
+        return;
     }
+    const uint32_t at = clk() + delayMs;
+    // Insättning i tidsordning, fördröjningen kan ha ändrats mellan två mål.
+    uint8_t i = gSighCount;
+    while (i && (int32_t)(gSighAt[i - 1] - at) > 0) {
+        gSighAt[i] = gSighAt[i - 1];
+        i--;
+    }
+    gSighAt[i] = at;
+    gSighCount++;
 }
 
 void setMood(const MatchMood &m) { Guard g; gMood = m; }
 
 void setCountdown(int32_t secondsLeft) {
     Guard g;
+    // Fryst klocka: tiden kvar sattes av testReset() och går på listens
+    // klocka därifrån. Den verkliga tiden till matchen får inte rubba den.
+    if (gClockFrozen) return;
     gCdLeft = secondsLeft;
     gCdAt   = clk();
 }
@@ -1235,7 +1264,7 @@ uint32_t pendingGoalInMs() {
     return left > 0 ? (uint32_t)left : 0;
 }
 
-void clearPendingGoals() { Guard g; gPendingCount = 0; gSighPending = false; }
+void clearPendingGoals() { Guard g; gPendingCount = 0; gSighCount = 0; }
 
 void setDark(bool dark, bool instant) {
     Guard g;
@@ -1316,6 +1345,9 @@ uint32_t clock() { Guard g; return clk(); }
 void testFreeze(bool frozen) {
     Guard g;
     if (frozen && !gClockFrozen) gClockNow = millis();
+    // Tillbaka till millis(): nedräkningen fortsätter där den frusna klockan
+    // lämnade den, i stället för att hoppa så långt som klockorna skiljer.
+    if (!frozen && gClockFrozen) gCdAt = millis() - (gClockNow - gCdAt);
     gClockFrozen = frozen;
     if (!frozen) gPrevFrame = 0;     // inget språng i fasackumulatorerna
 }
@@ -1334,11 +1366,13 @@ void testReset(uint16_t seed) {
     gPrevFrame    = 0;
     gHeartPhase   = gWavePhase = 0;
     gSighStart    = 0;
-    gSighPending  = false;
+    gSighCount    = 0;
     gPendingCount = 0;
     gLastSparkle  = clk();
     gSparkleGap   = 0;
     gCdFlash      = 0;
+    memset(gCdBeam, 0, sizeof(gCdBeam));   // strålkastarnas faser, som blixtarnas
+    if (gClockFrozen) gCdLeft = COUNTDOWN_TEST_LEFT_S;
     gFade         = gDark && !gLocked ? 0.0f : 1.0f;
     gModeSince    = clk();
     gIdleShown    = gIdlePrev = gIdleFx;

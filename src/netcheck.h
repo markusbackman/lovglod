@@ -2,8 +2,9 @@
 #include <Arduino.h>
 
 // Nätverksdiagnostik. Skiljer på DNS, routing och portblockering, så att
-// "det funkar inte" blir en konkret orsak. Körs vid uppstart och visas på
-// enhetens /debug-sida.
+// "det funkar inte" blir en konkret orsak. Körs om första hämtningen efter
+// uppkoppling misslyckas, och på begäran ('n' i serieterminalen, /debug).
+// Visas på enhetens /debug-sida.
 namespace NetCheck {
 // Anropas efter varje avklarat delprov. Proberna blockerar internt och går inte
 // att avbryta, så det här är enda tillfället att flytta fram stapeln — mellan

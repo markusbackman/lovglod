@@ -75,6 +75,7 @@ static bool      gPushReplay        = false;  // pushen bär ramar: matchljuset 
 static bool      gReplayDanced      = false;  // segerdansen tagen i uppspelningen
 static bool      gDataOk            = true;   // false när SHL inte svarar alls
 static bool      gFirstFetchPending = false;  // första hämtningen visar förlopp
+static bool      gNetCheckOnFail    = false;  // diagnos om första hämtningen faller
 static uint32_t  gNextResultPoll    = 0;      // tät koll efter matchens slut
 
 static void resetMood();                      // matchljuset, se nedan
@@ -920,15 +921,23 @@ static void applyScore(const LiveScore &fresh) {
     const int theirs = gNext.homeIsUs ? gScore.away : gScore.home;
     queueShownScore(ours, theirs, delayMs);
 
+    // En reaktion per mål, och båda lagens i samma avläsning. Pollningen kan
+    // missa en hel ställning — VLH–IFB 2026-11-19 gick 2–0 → 3–1 i en enda
+    // poll — och då ska både målet och sucken med. Sucken väntar själv tills
+    // fyrverkeriet tagit slut (Leds::sigh). Deltan räknas mot den högsta
+    // ställningen hittills, så en rättelse eller omsändning ger inga nya.
     if (ourGoals > 0) {
         const uint8_t imp = goalImportance(ours, theirs);
-        Serial.printf("[MÅL] Björklöven! %d–%d, vikt %u%s\n", fresh.home, fresh.away, imp,
+        Serial.printf("[MÅL] Björklöven! %d–%d, vikt %u%s%s\n", fresh.home, fresh.away, imp,
+                      ourGoals > 1 ? "  (flera mål på en gång)" : "",
                       delayMs ? "  (väntar på tv)" : "");
-        Leds::triggerGoal(delayMs, imp);
-    } else if (theirGoals > 0) {
-        Serial.printf("[mål] motståndaren. %d–%d%s\n", fresh.home, fresh.away,
+        for (int i = 0; i < ourGoals; i++) Leds::triggerGoal(delayMs, imp);
+    }
+    if (theirGoals > 0) {
+        Serial.printf("[mål] motståndaren. %d–%d%s%s\n", fresh.home, fresh.away,
+                      theirGoals > 1 ? "  (flera mål på en gång)" : "",
                       delayMs ? "  (suck väntar på tv)" : "");
-        Leds::sigh(delayMs);
+        for (int i = 0; i < theirGoals; i++) Leds::sigh(delayMs);
     }
 }
 
@@ -1153,9 +1162,13 @@ static void goOnline() {
 
     syncTime();
 
-    // Kör en gång vid uppkoppling. Skiljer nätverksproblem från appfel innan
-    // vi ens försöker prata med SHL.
-    NetCheck::run(showWorkStep);
+    // Nätverksdiagnostiken körs inte här längre. Den tog ~5 s vid varje start
+    // (gateway:80 är stängd på många IoT-nät och väntar ut sina 3 s), och under
+    // tiden stod loopen still: inga seriekommandon, ingen webbsida, ingen
+    // hämtning. Den behövs bara när något faktiskt är fel, så den väntar på
+    // första hämtningen och körs om den misslyckas. 'n' och /debug kör den
+    // när som helst.
+    gNetCheckOnFail = true;
 
     if (MDNS.begin(DEVICE_HOSTNAME)) MDNS.addService("http", "tcp", 80);
     Portal::startStationServer();
@@ -1444,6 +1457,17 @@ void loop() {
                 refreshSchedule(gFirstFetchPending);
                 Testrigg::noteFetch(millis() - f0);
                 Testrigg::mark(gDataOk ? "schedule" : "schedule_fail");
+                // Första hämtningen efter uppkoppling föll: nu är diagnosen värd
+                // sina sekunder. Skiljer DNS, routing och portblockering från
+                // TLS- och appfel. En gång per uppkoppling, inte vid varje nytt
+                // försök. Före setShowSetup(false), så att förloppet syns.
+                if (gNetCheckOnFail) {
+                    gNetCheckOnFail = false;
+                    if (!gDataOk) {
+                        Serial.println("[net] första hämtningen misslyckades — kör nätverksdiagnostiken");
+                        NetCheck::run(showWorkStep);
+                    }
+                }
                 if (gFirstFetchPending) Leds::setShowSetup(false);
                 gFirstFetchPending = false;
             }

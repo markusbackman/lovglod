@@ -902,7 +902,8 @@ void handleDebug() {
     p += F("</table></div>");
     p += F("<h2>Nätverk</h2><div class=card><pre>");
     p += htmlEscape(NetCheck::report().length() ? NetCheck::report()
-                                                : String("(inte körd)"));
+                                                : String("(inte körd — körs av sig själv bara om första hämtningen\n"
+                                                       " misslyckas, annars med knappen nedan)"));
     p += F("</pre><form method=POST action=/nettest>"
            "<button class=ghost type=submit>Kör om nätverkstestet</button></form></div>");
     if (Telemetry::available()) {

@@ -12,7 +12,7 @@ avslutas med hur du skruvar på beteendet och ställer in tv-fördröjningen.
 | [Setup](#led_portal--grön-puls) | Lugn **grön** puls | Inget WiFi sparat, anslut till lampans eget nät |
 | [WiFi svarar inte](#led_portal_retry--röd-puls) | Lugn **röd** puls | Sparat WiFi finns men går inte att nå |
 | [Ansluter](#led_connecting--jagande-gult) | Gul punkt som jagar runt | Kopplar upp mot WiFi |
-| [Arbetar](#led_working--förloppsstapel-vid-uppstart) | Gul stapel som står still | Nätverkstest och första hämtningen |
+| [Arbetar](#led_working--förloppsstapel-vid-uppstart) | Gul stapel som står still | Första hämtningen, och nätverkstestet |
 | [Standby](#led_standby--den-långsamma-glöden) | Långsamt gult andetag, ~7 s | Vardag — här står lampan nästan jämt |
 | [Ljus mellan matcher](#ljus-mellan-matcher--välj-vardagsljuset) | Glöden, kometer, intågets block eller linje — eller växlande | Vardag, om du valt något annat än glöden |
 | [Vann senast](#vann-senast--gröna-kometer) | Gröna kometer över grön glöd | Björklöven vann sin senaste match — lyser till nästa nedsläpp |
@@ -81,8 +81,9 @@ medan WiFi-anslutningen pågår.
 
 Listen fylls från början med dämpat gult (`WORK_BODY_VAL`), och LED:en längst
 fram i stapeln lyser i full styrka som markör för steget som pågår. Används
-under de blockerande momenten i uppstarten (nätverkstest, första
-datahämtningen).
+under de blockerande momenten i uppstarten: första datahämtningen, och
+nätverkstestet om den hämtningen misslyckas (eller när någon kör det med `n`
+eller från /debug).
 
 Stapeln har medvetet **ingen egen animation**. Rendertasken ritar den i jämn
 takt även medan nätanropen pågår, så det är inte bilden som står still utan
