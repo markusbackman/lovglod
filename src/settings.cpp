@@ -21,6 +21,7 @@ void Settings::load() {
     brightness      = prefs.getUChar("bright", LED_DEFAULT_BRIGHTNESS);
     debugPush       = prefs.getBool("dbgpush", false);
     goalDelayS      = prefs.getUChar("goaldly", GOAL_DELAY_DEFAULT_S);
+    const bool delayArena = prefs.getBool("goaldlyarena", false);
     lampMode        = (LampMode)prefs.getUChar("lampmode", LAMP_ALWAYS);
     matchLeadMin    = prefs.getUChar("leadmin", MATCH_LEAD_DEFAULT_MIN);
     idleFx          = (IdleFx)prefs.getUChar("idlefx", IDLE_GLOW);
@@ -52,6 +53,13 @@ void Settings::load() {
     prefs.end();
 
     if (goalDelayS > GOAL_DELAY_MAX_S) goalDelayS = GOAL_DELAY_MAX_S;
+
+    // Tv-fördröjningen räknas sedan 2026-12 från när målet gjordes, inte från
+    // när SHL rapporterade det (goalDelayMs() i main.cpp). En gammal siffra
+    // är då för låg, så första starten på den här firmwaren lyfter allt under
+    // standardvärdet till standardvärdet. Bara en gång: sänker någon den
+    // efteråt, eller slår av den med 0, får det stå.
+    if (!delayArena && goalDelayS < GOAL_DELAY_DEFAULT_S) goalDelayS = GOAL_DELAY_DEFAULT_S;
     if (ledStrip > LED_STRIP_SK6812)   ledStrip = LED_STRIP_UNSET;
     if (lampMode > LAMP_OFF)           lampMode = LAMP_ALWAYS;
     if (!matchLeadMin)                 matchLeadMin = MATCH_LEAD_DEFAULT_MIN;
@@ -73,7 +81,7 @@ void Settings::load() {
     }
 
     if (legacy) ledStrip = LED_STRIP_WS2812;
-    if (legacy || newId) save();
+    if (legacy || newId || !delayArena) save();
 }
 
 String Settings::supportCode() const {
@@ -97,6 +105,7 @@ void Settings::save() {
     prefs.putUChar("bright", brightness);
     prefs.putBool("dbgpush", debugPush);
     prefs.putUChar("goaldly", goalDelayS);
+    prefs.putBool("goaldlyarena", true);   // se load()
     prefs.putUChar("lampmode", lampMode);
     prefs.putUChar("leadmin", matchLeadMin);
     prefs.putUChar("idlefx", idleFx);

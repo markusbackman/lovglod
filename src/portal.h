@@ -7,6 +7,7 @@ struct StatusInfo {
     String nextGame    = "—";
     String lastResult  = "—";
     String liveScore   = "—";
+    String shlLag      = "—";      // SHL:s fördröjning på senaste målet och lampans väntan
     bool   sparkles     = false;   // gnistorna på: vinsten lyser till nästa match
     bool   sseLive      = false;
     bool   timeSynced   = false;   // utan klocka är matchläge och seger tyst av

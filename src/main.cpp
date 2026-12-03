@@ -656,6 +656,38 @@ static void drainShownScore() {
 
 static uint32_t tvDelayMs() { return (uint32_t)settings.goalDelayS * 1000; }
 
+// Hur länge ett mål som just kommit ska vänta. Inställningen är hur långt
+// tv-bilden ligger efter arenan, inte en extra väntan efter SHL: målet tänds
+// när den tiden gått sedan målet gjordes (realWorldTime). SHL:s egen
+// fördröjning dras alltså av — 30 s inställt och 22 s från SHL ger 8 s kvar,
+// 45 s från SHL tänder direkt.
+//
+// Utan tidsstämpel för målet, utan klocka eller med en orimlig fördröjning
+// (en uppspelad match är timmar gammal) väntar lampan hela inställningen från
+// ankomsten, som förut. Det kan bara bli för sent, aldrig för tidigt.
+static constexpr long SHL_LAG_MAX_S = 600;
+
+static uint32_t goalDelayMs(int home, int away) {
+    const uint32_t full = tvDelayMs();
+    const time_t   at   = Shl::goalUtc(home, away);
+    const time_t   now  = time(nullptr);
+    if (!at || now < 1700000000) {
+        status.shlLag = "okänd — väntade hela fördröjningen";
+        return full;
+    }
+    const long lag = (long)(now - at);
+    if (lag < -10 || lag > SHL_LAG_MAX_S) {
+        status.shlLag = String(lag) + " s — orimligt, väntade hela fördröjningen";
+        return full;
+    }
+    const long     shl  = max(0L, lag);
+    const uint32_t wait = full > (uint32_t)shl * 1000 ? full - (uint32_t)shl * 1000 : 0;
+    status.shlLag = String(shl) + " s efter arenan, lampan väntade " + String(wait / 1000) + " s";
+    Serial.printf("[mål] SHL %ld s efter arenan, tv-fördröjning %u s → väntar %u s\n",
+                  shl, (unsigned)settings.goalDelayS, (unsigned)(wait / 1000));
+    return wait;
+}
+
 // Matchläget som listen får visa: det nya läget först när tv-fördröjningen
 // gått ut sedan det kom, dessförinnan det förra.
 static GameState shownState(const LiveInfo &li) {
@@ -915,7 +947,7 @@ static void applyScore(const LiveScore &fresh) {
 
     // Tv-bilden ligger efter live-datan. Utan fördröjning tänder lampan målet
     // för alla i rummet innan det syns på skärmen.
-    const uint32_t delayMs = (uint32_t)settings.goalDelayS * 1000;
+    const uint32_t delayMs = goalDelayMs(gScore.home, gScore.away);
 
     const int ours   = gNext.homeIsUs ? gScore.home : gScore.away;
     const int theirs = gNext.homeIsUs ? gScore.away : gScore.home;
@@ -962,6 +994,7 @@ static void serviceLive() {
             gScore = LiveScore();
             resetMood();
             status.liveScore = "—";
+            status.shlLag    = "—";
             // Ett mål som fortfarande väntar på tv-fördröjningen när fönstret
             // stänger hör inte hemma i nästa match.
             Leds::clearPendingGoals();

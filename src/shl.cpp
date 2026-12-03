@@ -98,6 +98,21 @@ time_t parseIso8601Utc(const char *s) {
     return (time_t)(daysFromCivil(Y, M, D) * 86400L + h * 3600L + mi * 60L + se);
 }
 
+// "2026-12-03T20:36:58.369908" i svensk lokaltid → UTC epoch. 0 vid parsfel.
+// realWorldTime på live-händelserna saknar tidszon och är lokaltid: 19:00:57
+// på ett mål med updatedTime 18:01:33 (UTC). Står det ändå ett Z sist tas den
+// som UTC. Sommartiden avgörs av lampans egen tidszon (TZ_STOCKHOLM).
+time_t parseIsoStockholm(const char *s) {
+    time_t t = parseIso8601Utc(s);
+    if (!t) return 0;
+    if (s[strlen(s) - 1] == 'Z') return t;
+    t -= 3600;                       // CET
+    struct tm lt;
+    localtime_r(&t, &lt);
+    if (lt.tm_isdst > 0) t -= 3600;  // CEST
+    return t;
+}
+
 // Lokalt (Stockholm) datum för en UTC-tidpunkt, som YYYYMMDD.
 long localDateKey(time_t utc) {
     struct tm lt;
@@ -200,6 +215,31 @@ float    gShotsUs   = 0;
 float    gShotsThem = 0;
 uint32_t gShotsAtMs = 0;
 
+// När målen faktiskt gjordes, per ställning efter målet: realWorldTime på
+// målhändelsen. main.cpp räknar tv-fördröjningen från den i stället för från
+// när händelsen kom fram — SHL:s egen fördröjning var 20–48 s på IFB–DIF
+// 2026-12-03, och en fast väntan efter ankomst tände 2–3 före tv:n.
+struct GoalAt { int8_t home, away; time_t utc; };
+constexpr uint8_t GOAL_AT_MAX = 24;
+GoalAt  gGoalAt[GOAL_AT_MAX];
+uint8_t gGoalAtCount = 0;
+
+void noteGoalTime(int home, int away, time_t utc) {
+    if (home < 0 || away < 0 || home > 127 || away > 127 || !utc) return;
+    for (uint8_t i = 0; i < gGoalAtCount; i++)
+        if (gGoalAt[i].home == home && gGoalAt[i].away == away) {
+            // Omsändningar och rättelser: den tidigaste tiden gäller, så att
+            // en sen revision aldrig får lampan att tända före tv:n.
+            if (utc < gGoalAt[i].utc) gGoalAt[i].utc = utc;
+            return;
+        }
+    if (gGoalAtCount == GOAL_AT_MAX) {          // äldsta ut
+        memmove(gGoalAt, gGoalAt + 1, sizeof(GoalAt) * (GOAL_AT_MAX - 1));
+        gGoalAtCount--;
+    }
+    gGoalAt[gGoalAtCount++] = {(int8_t)home, (int8_t)away, utc};
+}
+
 // Skott vi redan räknat, per eventId. Servern skickar om gamla händelser hela
 // tiden — 45 omsändningar av 7 mål på ÖRE–IFB — och skotten är inga undantag.
 // En match har ett par hundra händelser; bortom taket räknas skotten ändå,
@@ -212,6 +252,7 @@ void resetLiveInfo() {
     gShotsUs   = gShotsThem = 0;
     gShotsAtMs = millis();
     memset(gSeenShot, 0, sizeof(gSeenShot));
+    gGoalAtCount = 0;
 }
 
 void decayShots() {
@@ -263,8 +304,14 @@ void readLiveInfo(JsonVariantConst doc, time_t eventUtc) {
         }
     }
 
-    // Skott, för skottrycket.
     JsonVariantConst ev = doc["liveEvent"];
+
+    // Mål: när det gjordes, för tv-fördröjningen.
+    if (!ev.isNull() && strcmp(ev["type"] | "", "goal") == 0)
+        noteGoalTime(ev["homeGoals"] | -1, ev["awayGoals"] | -1,
+                     parseIsoStockholm(ev["realWorldTime"] | (const char *)nullptr));
+
+    // Skott, för skottrycket.
     if (!ev.isNull() && strcmp(ev["type"] | "", "shot") == 0) {
         const int id = ev["eventId"] | -1;
         if (id >= 0 && id < EVENT_ID_MAX) {
@@ -602,6 +649,12 @@ void sseStop() {
 }
 
 const LiveInfo &liveInfo() { return gInfo; }
+
+time_t goalUtc(int home, int away) {
+    for (uint8_t i = 0; i < gGoalAtCount; i++)
+        if (gGoalAt[i].home == home && gGoalAt[i].away == away) return gGoalAt[i].utc;
+    return 0;
+}
 
 bool injectFrame(JsonVariantConst frame, LiveScore &out) {
     // Ingen tidsstämpel: en uppspelad match är timmar gammal, och skotten

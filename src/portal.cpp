@@ -465,6 +465,7 @@ void handleStatus() {
     row(status.inWindow ? "Pågående match" : "Nästa match", status.nextGame, status.inWindow);
     row("Senaste resultat", status.lastResult);
     row("Ställning nu",     status.liveScore);
+    if (status.shlLag != "—") row("Senaste målet", status.shlLag);
     if (Leds::pendingGoals()) {
         row("Mål på gång",  String(Leds::pendingGoals()) + " st — tänder om " +
                             String((Leds::pendingGoalInMs() + 999) / 1000) + " s", true);
@@ -532,7 +533,7 @@ void handleStatus() {
     p += F("</output> av 255</label>"
            "<input id=bright name=bright type=range min=0 max=255 oninput='bv.value=value' value='");
     p += String(settings.brightness);
-    p += F("'><label>Fördröjning på mål (sekunder — tv-sändningen ligger efter)</label>"
+    p += F("'><label>Tv-fördröjning (sekunder som din tv ligger efter arenan — SHL:s egen fördröjning dras av)</label>"
            "<input name=goaldly type=number min=0 max=" GOAL_DELAY_MAX_STR " value='");
     p += String(settings.goalDelayS);
     p += F("'><label>Lampans namn (valfritt — står överst här och i driftstatistiken)</label>"

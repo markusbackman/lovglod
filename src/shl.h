@@ -70,6 +70,11 @@ bool ssePump(LiveScore &out);
 // Matchläget enligt strömmen. Nollställs när strömmen startas för en ny match.
 const LiveInfo &liveInfo();
 
+// När målet som gav ställningen home–away gjordes (realWorldTime på
+// målhändelsen), UTC. 0 om ingen målhändelse med den ställningen setts —
+// reservpollningen bär till exempel ingen. Nollställs med matchläget.
+time_t goalUtc(int home, int away);
+
 // En ram utifrån, i samma format som strömmen, genom samma tolkning som
 // strömmens ramar: liveState, gameTime och skott. Sant om ramen bar en
 // ställning. För uppspelning av inspelade matcher via POST /push.

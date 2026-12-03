@@ -546,7 +546,7 @@ Allt sitter i `include/config.h`:
 #define MOOD_THRESHOLD   0.20f         // när den börjar synas
 #define HEART_MAX_BPM    140           // hjärtslagets toppuls
 #define PAUSE_EST_S      (17 * 60)     // timglasets antagna paus
-#define GOAL_DELAY_DEFAULT_S 0         // tv-fördröjning, ändras på statussidan
+#define GOAL_DELAY_DEFAULT_S 35        // tv-fördröjning, ändras på statussidan
 #define SPARKLE_MEAN_INTERVAL_MS 700   // högre = färre gnistor
 #define SPARKLE_MAX_GAME_AGE_S (14UL*24*60*60)  // tak när nästa match saknas
 ```
@@ -569,17 +569,42 @@ efter, oftast någonstans mellan 10 och 60 sekunder. Utan fördröjning tänder
 lampan målet innan det syns på skärmen, och då är målet avslöjat för alla i
 rummet.
 
-Därför kan målfyrverkeriet köas. Fältet **Fördröjning på mål** på statussidan
-sätter antalet sekunder:
+Därför kan målfyrverkeriet köas. Fältet **Tv-fördröjning** på statussidan
+sätter hur många sekunder din tv ligger efter **arenan** — inte efter SHL:
 
 | Värde | Effekt |
 |---|---|
-| `0` | Standard (`GOAL_DELAY_DEFAULT_S` i `include/config.h`) — av, lampan tänder i samma stund som SHL rapporterar målet |
+| `0` | Av — lampan tänder i samma stund som SHL rapporterar målet |
+| `35` | Standard (`GOAL_DELAY_DEFAULT_S` i `include/config.h`) |
 | upp till `180` | Taket, `GOAL_DELAY_MAX_S` |
 
-**Ställ in den efter din egen skärm.** Sitt med matchen igång, notera hur många
-sekunder det går mellan att ställningen tickar upp på statussidan (raden
-*Ställning nu*) och att pucken går in på tv:n, och skriv in den siffran.
+Varje målhändelse från SHL bär `realWorldTime`, när målet faktiskt gjordes.
+Lampan tänder när tv-fördröjningen gått sedan dess, och SHL:s egen fördröjning
+dras alltså av. Den varierar mycket — 20–48 s på IFB–DIF 2026-12-03, eftersom
+strömmen skickar i omgångar var tjugonde sekund och den som matar in målet tar
+olika lång tid. Med `30` inställt:
+
+| SHL kom fram efter | Lampan väntar | Tänder |
+|---|---|---|
+| 22 s | 8 s | 30 s efter målet |
+| 30 s | 0 s | 30 s efter målet |
+| 45 s | 0 s | direkt, 45 s efter målet |
+
+Före den här ändringen väntade lampan hela inställningen efter att SHL kommit
+fram, så samma inställning tände 50–80 s efter målet och ett snabbt SHL-mål
+kunde hinna före tv:n. En lampa som uppgraderas till den nya räkningen lyfter
+därför fördröjningen till 35 vid första starten om den låg lägre — även 0 —
+och lämnar högre värden orörda. Det sker en gång (nyckeln `goaldlyarena` i
+NVS): sänker du den efteråt får det stå.
+
+**Ställ in den efter din egen skärm.** Raden **Senaste målet** på statussidan
+visar hur långt efter arenan SHL låg och hur länge lampan väntade. Tänds lampan
+före tv:n, höj värdet med skillnaden; kommer den efter, sänk. Är SHL långsammare
+än din tv går det inte att göra något åt — då tänder lampan direkt.
+
+Saknas tiden för målet — reservpollningen bär ingen, en uppspelad match är
+timmar gammal och klockan kan vara osynkad — väntar lampan hela inställningen
+från ankomsten, som förut. Det kan bara bli för sent, aldrig för tidigt.
 
 Detaljer värda att känna till:
 
