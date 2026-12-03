@@ -422,6 +422,17 @@ void splat(CRGB *out, float x, CRGB c, float v, float w) {
     }
 }
 
+// Som splat(), men fläcken målas över det som ligger under i stället för att
+// läggas till. Grönt ovanpå gult blir då grönt, inte limegrönt.
+void splatOver(CRGB *out, float x, CRGB c, float v, float w) {
+    const CRGB top = level(c, v);
+    const int a = (int)floorf(x - 3 * w), b = (int)ceilf(x + 3 * w);
+    for (int i = a; i <= b; i++) {
+        if (i < 0 || i >= gCount) continue;
+        out[i] = blend(out[i], top, (uint8_t)(255 * expf(-sqf((i - x) / w))));
+    }
+}
+
 // Gnistor med vald täthet, i samma lager som vinstgnistorna. updateSparkles()
 // ritar och tonar ut dem.
 void spawnSparkles(float perSecond, float dt) {
@@ -647,8 +658,8 @@ void drawWalkonLine(uint32_t since) {
 // Se COUNTDOWN_S i config.h. Listen börjar och slutar vid lövets spets, så
 // läktaren fylls från båda ändarna mot mitten — upp längs båda kanterna mot
 // toppen. Det tända är tiden som gått, det mörka tiden kvar. Strålkastarna
-// sveper fram och tillbaka över hela lövet, och sista kvarten blixtrar allt i
-// takt. Svepen och blixtarna går på fasackumulatorer, så takten kan öka utan
+// sveper lugnt fram och tillbaka över hela lövet, och sista kvarten andas allt
+// mot guld. Svepen och andningen går på fasackumulatorer, så takten kan öka utan
 // att strålkastarna hoppar.
 float    gCdLeft  = COUNTDOWN_S;     // sekunder kvar när gCdAt sattes
 uint32_t gCdAt    = 0;
@@ -691,31 +702,33 @@ void drawCountdown(float dt) {
     const float   hz    = lerpf(COUNTDOWN_SWEEP_MIN, COUNTDOWN_SWEEP_MAX, powf(h, 0.9f));
     const float   c     = (gCount - 1) / 2.0f;
     const float   reach = gCount / 2.0f + 2;
-    const float   w     = lerpf(2.6f, 1.8f, h) * gCount / 30.0f;
-    const float   v     = lerpf(150, 230, h);
+    const float   w     = lerpf(3.6f, 2.8f, h) * gCount / 30.0f;
+    const float   v     = lerpf(100, 170, h);
     for (uint8_t b = 0; b < COUNTDOWN_BEAMS; b++) {
         gCdBeam[b] += hz * (1 + b * 0.23f) * dt * 2 * PI;
         if (gCdBeam[b] > 2 * PI) gCdBeam[b] -= 2 * PI;
         if (b >= beams) continue;
         const float pos = c + sinf(gCdBeam[b] + b * 2.1f) * reach * (b & 1 ? -1 : 1);
-        const CRGB col = b % 3 == 1 ? green : b % 3 == 2 ? yellow : CRGB(SPARKLE_R, SPARKLE_G, SPARKLE_B);
-        splat(leds, pos, col, v, w);
+        // Bara klubbens färger, guld först: den enda strålkastaren de första
+        // timmarna ska vara guld, inte vit.
+        const CRGB col = b & 1 ? green : yellow;
+        splatOver(leds, pos, col, v, w);
     }
 
-    // Sista kvarten: hela listen blixtrar i takt, allt tätare.
+    // Sista kvarten: hela listen andas mjukt mot guld, allt tätare och lite
+    // djupare. En sinus, inga hårda kanter — det ska ladda upp, inte blixtra.
     if (left < COUNTDOWN_FLASH_S) {
-        const float bpm = lerpf(COUNTDOWN_FLASH_BPM_MIN, COUNTDOWN_FLASH_BPM_MAX,
-                                clampf((COUNTDOWN_FLASH_S - left) / (COUNTDOWN_FLASH_S - WALKON_START_S)));
+        const float t   = clampf((COUNTDOWN_FLASH_S - left) / (COUNTDOWN_FLASH_S - WALKON_START_S));
+        const float bpm = lerpf(COUNTDOWN_FLASH_BPM_MIN, COUNTDOWN_FLASH_BPM_MAX, t);
         gCdFlash += bpm / 60.0f * dt;
         gCdFlash -= floorf(gCdFlash);
-        if (gCdFlash < 0.08f) {
-            const CRGB f = CRGB(SPARKLE_R, SPARKLE_G, SPARKLE_B).nscale8((uint8_t)(160 * (1 - gCdFlash / 0.08f)));
-            for (uint16_t i = 0; i < gCount; i++) leds[i] += f;
-        }
+        const float   s = 0.5f - 0.5f * cosf(gCdFlash * 2 * PI);   // 0…1…0
+        const uint8_t a = (uint8_t)(COUNTDOWN_FLASH_MAX * lerpf(0.5f, 1.0f, t) * s * clampf(t * 20));
+        for (uint16_t i = 0; i < gCount; i++) leds[i] = blend(leds[i], yellow, a);
     }
 
     // Gnistor de sista timmarna, tätare mot slutet.
-    spawnSparkles(h < 0.4f ? 0 : (h - 0.4f) * 14, dt);
+    spawnSparkles(h < 0.4f ? 0 : (h - 0.4f) * 5, dt);
     updateSparkles();
 }
 
