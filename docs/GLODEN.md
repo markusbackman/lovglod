@@ -527,6 +527,40 @@ släckt mellan matcherna — och skickas med i driftstatistiken (`idleFx`,
 Hur effekterna ser ut går att prova på **Testa ljuset**, som har en knapp för
 var och en.
 
+### Helgljus — jul och nyår
+
+Tre helger får eget ljus i stället för vardagsljuset. Lampan räknar fram dagen
+ur klockan (lokal tid) varje varv, så det behövs ingen kalender och ingen
+uppdatering inför helgen.
+
+| När | Ljus |
+|---|---|
+| Julafton, hela dygnet | **Snö på rött** — djuprött som andas, vita flingor som singlar ner längs kanterna och smälter vid spetsen |
+| Juldagen, hela dygnet | **Rimfrost** — julkulerött, vita iskristaller som glimtar till och falnar |
+| Nyårsafton 18:00 – nyårsdagen 03:00 | **Champagne** — svagt guld, bubblor som stiger och spricker i toppen |
+| 23:59:00 | Guld fyller kanterna från spetsen, en svag puls varje sekund |
+| 23:59:50 | Tio slag: varje sekund blixtrar lampan och en bit släcks uppifrån och falnar |
+| 00:00 | Vit blixt, sedan **fyrverkeri**: raketer stiger längs kanterna och slår ut i gnistor. Tätt första minuten, glesare efter hand, de sista runt 00:10. Sedan champagne igen |
+
+Fyrverkeriet går i alla färger med flit. Målfyrverkeriet är guld och grönt,
+stroboskop och kometer; nyårets raketer har uppstigning, smäll och nedfall i
+rött, blått, lila och isblått, så de två går aldrig att förväxla. Raketerna är
+desamma på alla lampor, och klockan är NTP-synkad, så alla slår tolv samtidigt.
+
+Helgljuset ersätter bara standby (`setHoliday()` i `src/leds.h`). Spelar
+Björklöven går matchljuset före som vanligt, och segerläget efter en vinst
+likaså. Det går också före [Vann senast](#vann-senast--gröna-kometer) — de
+gröna kometerna kommer tillbaka när helgen är över.
+
+Med lampläget **Bara match** tänds lampan för tolvslaget: från 23:59 till
+fyrverkeriet tagit slut. Champagnen och julens ljus syns bara med **Alltid
+på**, och med **Av** syns ingenting. Helgljuset slås av och på under
+**Inställningar** (på från start), och alla fyra går att se på **Testa ljuset**
+— tolvslaget som 75 s nedräkning och 2,5 min fyrverkeri om och om igen.
+
+Tiderna står i `include/config.h` (`NEWYEAR_*`). Prototypen effekterna valdes
+ur ligger i `tools/helg-prototyp`.
+
 ---
 
 ## Justera beteendet

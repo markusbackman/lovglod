@@ -40,6 +40,10 @@ struct Settings {
     // På från start; av betyder vanligt ljus fram till intåget.
     bool    countdown;
 
+    // Helgljuset: julafton, juldagen och nyår, se setHoliday() i leds.h.
+    // På från start.
+    bool    holidays;
+
     // Backoff: räknare för en version som inte går att installera.
     String  otaBadVersion;
     uint8_t otaBadCount;

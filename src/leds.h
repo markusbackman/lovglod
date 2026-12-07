@@ -47,6 +47,15 @@ enum IdleFx : uint8_t {
 // Alla effekter i växlingen — förvalet när urvalet är tomt.
 #define IDLE_SET_ALL ((uint8_t)((1u << IDLE_FX_COUNT) - 1))
 
+// Helgljuset: tar över ljuset mellan matcher vissa dagar. Sparas inte —
+// main.cpp räknar fram det ur datumet varje varv, se holidayNow().
+enum Holiday : uint8_t {
+    HOLIDAY_NONE     = 0,
+    HOLIDAY_XMAS_EVE = 1,   // julafton: snö på rött
+    HOLIDAY_XMAS_DAY = 2,   // juldagen: rimfrost
+    HOLIDAY_NEW_YEAR = 3,   // nyårsafton till nyårsnatten: champagne, tolvslaget
+};
+
 // Vilken list som sitter på. Värdet sparas i NVS — numrera aldrig om, lägg
 // bara till.
 enum LedStrip : uint8_t {
@@ -116,6 +125,17 @@ void setIdle(IdleFx fx, bool cycle, uint8_t set, uint8_t dwellMin);
 const char *idleName(IdleFx fx);
 // Effekten standby visar just nu (den som växlingen står på).
 IdleFx idleNow();
+
+// Helgljuset går före ljuset mellan matcher, gnistflaggan inräknad, men bara
+// i standby: matchen, målen och segerläget ritar som vanligt. Byten tonas
+// över som växlingen gör.
+// msFromMidnight gäller nyårsafton: millisekunder i förhållande till
+// tolvslaget, negativt före. Rendertasken räknar vidare själv mellan anropen,
+// så nedräkningens tio slag ligger på sekundskiftena så länge main.cpp säger
+// till med jämna mellanrum.
+void setHoliday(Holiday h, int32_t msFromMidnight = 0);
+Holiday holiday();
+const char *holidayName(Holiday h);
 
 // Startar/förlänger målfyrverkeriet. Flera mål i rad staplar på varandra.
 // delayMs > 0 köar målet istället för att tända direkt — tv-sändningen ligger

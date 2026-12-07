@@ -732,6 +732,229 @@ void drawCountdown(float dt) {
     updateSparkles();
 }
 
+// ── Helgljuset ──────────────────────────────────────────────────────────────
+// Julafton, juldagen och nyår. Allt räknas på kanterna: listen börjar vid
+// spetsen, går upp längs ena kanten och ner längs den andra, så k = 0 är
+// spetsen och k = edgeLen() - 1 toppen, där kanterna möts. Avstånd och
+// hastigheter är satta för 30 dioder (15 per kant) och skalas med listen.
+//
+// Inget här bygger på förra bildrutan, så övertoningen i drawIdle() kan rita
+// två effekter i samma bildruta. Rörelserna räknas i heltals-ms rakt ur
+// klockan: clk() / 1000.0f tappar upplösning efter några dagars drift (en
+// float har 24 bitar), och då skulle flingorna börja hacka.
+//
+// Prototypen, där effekterna valdes, ligger i tools/helg-prototyp.
+Holiday  gHoliday  = HOLIDAY_NONE;
+int32_t  gNyRelMs  = 0;              // ms i förhållande till tolvslaget när gNyAt sattes
+uint32_t gNyAt     = 0;
+
+const CRGB HOL_RED   = CRGB(255, 8, 6);       // julrött, djupare än listens rena röda
+const CRGB HOL_SNOW  = CRGB(235, 240, 255);   // kallt vitt, snö och frost
+const CRGB HOL_WHITE = CRGB(255, 245, 215);   // varmt vitt, blixtar och gnistor
+const CRGB HOL_EMBER = CRGB(200, 60, 0);
+// Fyrverkeriet i alla färger. Med bara guld och grönt skulle det gå att ta
+// för målfyrverkeriet, och de två ska aldrig kunna förväxlas.
+const CRGB HOL_ROCKET[] = {
+    CRGB(255, 20, 8), CRGB(40, 90, 255), CRGB(255, 224, 0), CRGB(0, 200, 40),
+    CRGB(255, 245, 215), CRGB(230, 40, 200), CRGB(140, 190, 255),
+};
+constexpr uint8_t HOL_ROCKET_N = sizeof(HOL_ROCKET) / sizeof(HOL_ROCKET[0]);
+constexpr float   TAU_F        = 6.2831853f;
+
+// Deterministiskt brus, 0–1. Samma frö ger samma värde på alla lampor, så
+// alla skjuter samma raketer vid tolvslaget.
+inline float hashf(uint32_t n) {
+    n = (n << 13) ^ n;
+    n = n * (n * n * 15731u + 789221u) + 1376312589u;
+    return (n & 0x7fffffffu) / 2147483648.0f;
+}
+
+// Sinus med period i ms. Exakt över hela millis()-varvet.
+inline float wave(uint32_t now, uint32_t periodMs, float phase = 0) {
+    return sinf(TAU_F * (now % periodMs) / (float)periodMs + phase);
+}
+
+// Ett återkommande förlopp: vilket varv, och hur långt in i det (0–1).
+struct Cycle { uint32_t n; float f; };
+inline Cycle cycleOf(uint32_t now, uint32_t periodMs, uint32_t offsetMs) {
+    const uint32_t x = now + offsetMs;
+    return {x / periodMs, (x % periodMs) / (float)periodMs};
+}
+
+inline float edgeLen()                 { return gCount / 2.0f; }
+inline float edgeK(uint16_t i)         { return (float)std::min<uint16_t>(i, gCount - 1 - i); }
+inline float edgePos(bool right, float k) { return right ? gCount - 1 - k : k; }
+inline uint8_t edgeCount(uint8_t at30) { return std::max<uint8_t>(3, (uint8_t)(at30 * gCount / 30.0f + 0.5f)); }
+
+// Som splat(), men runt hela listen: spetsen är listens båda ändar, så en
+// fläck där ska synas på båda sidor om den.
+void splatRing(CRGB *out, float x, CRGB c, float v, float w) {
+    for (uint16_t i = 0; i < gCount; i++) {
+        float d = fabsf(i - x);
+        d = std::min(d, gCount - d);
+        const float g = expf(-sqf(d / w));
+        if (g > 0.01f) out[i] += level(c, v * g);
+    }
+}
+
+// Julafton: djuprött som andas, och snöflingor som singlar ner längs kanterna
+// från toppen och smälter vid spetsen.
+void drawRedSnow(uint32_t now) {
+    const float E = edgeLen(), sc = E / 15;
+    for (uint16_t i = 0; i < gCount; i++)
+        leds[i] = level(HOL_RED, 70 + 18 * wave(now, 12566, edgeK(i) * 0.3f / sc));
+    const uint8_t n = edgeCount(10);
+    for (uint8_t j = 0; j < n; j++) {
+        const uint32_t P = 7000 + (uint32_t)(hashf(j * 3 + 1) * 5000);
+        const Cycle    c = cycleOf(now, P, (uint32_t)(hashf(j * 5 + 2) * P));
+        const float    k = E + 0.5f - c.f * (E + 2) + 0.3f * sc * wave(now, 3696, j);
+        const bool     right = hashf(c.n * 11 + j) > 0.5f;
+        const float    v = (0.75f + 0.25f * wave(now, 698, j * 2.0f)) * clampf((k + 1) / 2.5f);
+        splat(leds, edgePos(right, k), HOL_SNOW, 210 * v, 0.55f);
+    }
+}
+
+// Juldagen: blankt julkulerött, och vita iskristaller som glimtar till och
+// falnar här och där.
+void drawFrost(uint32_t now) {
+    for (uint16_t i = 0; i < gCount; i++) {
+        CRGB c = level(HOL_RED, 120 + 25 * wave(now, 15708, i * 0.5f));
+        const uint32_t P = 2200 + (uint32_t)(hashf(i * 19 + 3) * 2500);
+        const Cycle    y = cycleOf(now, P, (uint32_t)(hashf(i * 23 + 4) * P));
+        if (hashf(y.n * 29 + i * 7) > 0.55f) {
+            const float g = y.f < 0.08f ? y.f / 0.08f : expf(-(y.f - 0.08f) * 7);
+            c.nscale8_video((uint8_t)(255 * (1 - 0.6f * g)));
+            c += level(HOL_SNOW, 230 * g);
+        }
+        leds[i] = c;
+    }
+}
+
+// Nyårsafton: svagt guld, och bubblor som stiger längs kanterna, fortare
+// uppåt, och spricker i en vit gnista i toppen.
+void drawChampagne(uint32_t now) {
+    const float E = edgeLen();
+    const CRGB  bubble = blend(gold(255), HOL_WHITE, 140);
+    fill_solid(leds, gCount, gold(18));
+    const uint8_t n = edgeCount(10);
+    for (uint8_t j = 0; j < n; j++) {
+        const uint32_t P = 3000 + (uint32_t)(hashf(j * 9 + 5) * 2500);
+        const Cycle    c = cycleOf(now, P, (uint32_t)(hashf(j * 4 + 6) * P));
+        const bool     right = hashf(c.n * 13 + j) > 0.5f;
+        if (c.f < 0.93f)
+            splat(leds, edgePos(right, powf(c.f / 0.93f, 1.5f) * (E - 0.5f) - 0.3f), bubble,
+                  110 + 70 * c.f, 0.5f);
+        else
+            splat(leds, edgePos(right, E - 1), HOL_WHITE, 200 * (1 - (c.f - 0.93f) / 0.07f), 0.9f);
+    }
+}
+
+// En raket: stiger i UP sekunder längs en kant till kb, slår ut, och
+// gnistorna sprider sig åt båda håll och sjunker mot spetsen.
+void drawRocket(float s, uint32_t id, float t0, bool right, float kb, float ci, bool crackle) {
+    const float a = s - t0, UP = 0.7f, sc = edgeLen() / 15;
+    if (a < 0 || a > 4) return;
+    if (a < UP) {
+        const float k = kb * (1 - sqf(1 - a / UP));
+        splat(leds, edgePos(right, k), HOL_WHITE, 130, 0.45f);
+        splat(leds, edgePos(right, k - 1.2f * sc), HOL_EMBER, 70, 0.7f);
+        return;
+    }
+    const float b = a - UP;
+    const CRGB  col = HOL_ROCKET[std::min<uint8_t>(HOL_ROCKET_N - 1, (uint8_t)(ci * HOL_ROCKET_N))];
+    const float c = edgePos(right, kb - b * 1.1f * sc);
+    const float spread = 5 * sc * b / (1 + b), v = expf(-b * 1.5f);
+    if (b < 0.15f) splatRing(leds, c, HOL_WHITE, 255 * (1 - b / 0.15f), 1.6f);
+    splatRing(leds, c, col, 140 * v, 1 + spread * 0.5f);
+    splatRing(leds, c - spread, col, 230 * v, 0.8f);
+    splatRing(leds, c + spread, col, 230 * v, 0.8f);
+    if (crackle && b > 1) {
+        const uint32_t tick = (uint32_t)(s * 18);
+        for (uint8_t m = 0; m < 4; m++) {
+            if (hashf(tick * 7 + m * 31 + id) > 0.5f) continue;
+            splatRing(leds, c + (hashf(id * 7 + m) - 0.5f) * spread * 2.6f, HOL_WHITE,
+                      190 * expf(-(b - 1) * 1.1f), 0.4f);
+        }
+    }
+}
+
+// Fyrverkeriet efter tolvslaget, s sekunder in. Raketerna räknas fram ur
+// bruset varje bildruta i stället för att ligga i en tabell: några hundra
+// varv med hashf() är billigare än minnet. Tätt första minuten, glesare efter
+// hand, de sista runt NEWYEAR_FIREWORKS_S.
+void drawFireworks(float s) {
+    const float top = edgeLen() - 1;
+    drawRocket(s, 900, 0, false, top - 0.5f, 0.3f, true);   // första salvan, från båda kanterna
+    drawRocket(s, 901, 0, true,  top - 0.5f, 0.3f, true);
+    float tt = 0.1f;
+    for (uint32_t id = 0; tt < NEWYEAR_FIREWORKS_S && tt <= s; id++) {
+        const float gap = tt < 45 ? 0.35f : tt < 180 ? 0.35f + (tt - 45) / 135 * 1.8f
+                                                     : 2.15f + (tt - 180) / 420 * 7;
+        if (s - tt <= 4)
+            drawRocket(s, id, tt, hashf(id * 3 + 1) > 0.5f, (0.5f + hashf(id * 5 + 2) * 0.5f) * top,
+                       hashf(id * 7 + 3), hashf(id * 11 + 4) > 0.6f);
+        tt += gap * (0.5f + hashf(id * 13 + 5));
+    }
+}
+
+// Nyår. Champagne hela kvällen, och kring tolvslaget:
+//   −60 s  guld fyller kanterna nerifrån, en svag puls varje sekund
+//   −10 s  tio slag: varje sekund blixtrar lampan och en bit släcks uppifrån
+//     0    vit blixt, sedan fyrverkeriet, och champagnen tonar tillbaka
+void drawNewYear(uint32_t now) {
+    const float s = (gNyRelMs + (int32_t)(now - gNyAt)) / 1000.0f;
+    const float E = edgeLen();
+    if (s < -60 || s >= NEWYEAR_FIREWORKS_S + 40) { drawChampagne(now); return; }
+
+    if (s < -10) {
+        drawChampagne(now);
+        nscale8(leds, gCount, (uint8_t)(255 * (1 - clampf((s + 60) / 6))));
+        const float lvl  = (s + 60) / 50 * E;
+        const float tick = expf(-(s - floorf(s)) * 6);
+        for (uint16_t i = 0; i < gCount; i++) {
+            const float k = edgeK(i), head = expf(-sqf((k - lvl) / 0.9f));
+            leds[i] += level(blend(gold(255), HOL_WHITE, (uint8_t)(head * 0.7f * 255)),
+                             (120 + 40 * tick) * clampf(lvl - k) + 90 * head);
+        }
+        return;
+    }
+
+    if (s < 0) {
+        const int   rem   = (int)ceilf(-s);                 // 10 … 1
+        const float frac  = s - floorf(s), flash = expf(-frac * 5);
+        const float lvl   = E * rem / 10, prev = E * (rem + 1) / 10;
+        const CRGB  col   = blend(gold(255), HOL_WHITE, (uint8_t)(flash * 0.6f * 255));
+        for (uint16_t i = 0; i < gCount; i++) {
+            const float k = edgeK(i);
+            leds[i] = level(col, (140 + 110 * flash) * clampf(lvl - k));
+            if (rem < 10 && k >= lvl - 0.01f && k < prev)   // biten som just slocknade falnar
+                leds[i] += level(HOL_EMBER, 170 * sqf(1 - frac));
+        }
+        return;
+    }
+
+    if (s > NEWYEAR_FIREWORKS_S) {
+        drawChampagne(now);
+        nscale8(leds, gCount, (uint8_t)(255 * clampf((s - NEWYEAR_FIREWORKS_S) / 20)));
+    } else {
+        fill_solid(leds, gCount, CRGB::Black);
+    }
+    if (s < 1.5f) {
+        const CRGB f = level(HOL_WHITE, 255 * expf(-s * 2.5f));
+        for (uint16_t i = 0; i < gCount; i++) leds[i] += f;
+    }
+    drawFireworks(s);
+}
+
+void drawHoliday(Holiday h, uint32_t now) {
+    switch (h) {
+        case HOLIDAY_XMAS_EVE: drawRedSnow(now);  break;
+        case HOLIDAY_XMAS_DAY: drawFrost(now);    break;
+        case HOLIDAY_NEW_YEAR: drawNewYear(now);  break;
+        default:               fill_solid(leds, gCount, CRGB::Black); break;
+    }
+}
+
 // ── Ljuset mellan matcher ───────────────────────────────────────────────────
 // Det standby ritar. Antingen en vald effekt, eller en växling mellan flera där
 // den gamla tonas över i den nya i stället för att klippas. Övertoningen ritar
@@ -741,8 +964,11 @@ IdleFx   gIdleFx        = IDLE_GLOW;
 bool     gIdleCycle     = false;
 uint8_t  gIdleSet       = IDLE_SET_ALL;
 uint32_t gIdleDwellMs   = IDLE_DWELL_DEFAULT_MIN * 60000UL;
-IdleFx   gIdleShown     = IDLE_GLOW;
-IdleFx   gIdlePrev      = IDLE_GLOW;
+// Det som visas och det som tonas ut: ett IdleFx, eller HOLIDAY_FX + en
+// Holiday när helgljuset står på. Övertoningen behandlar båda lika.
+constexpr uint8_t HOLIDAY_FX = 16;
+uint8_t  gIdleShown     = IDLE_GLOW;
+uint8_t  gIdlePrev      = IDLE_GLOW;
 uint32_t gIdleSince     = 0;         // när gIdleShown tändes — effektens nolltid
 uint32_t gIdlePrevSince = 0;
 uint32_t gIdleSwitchAt  = 0;         // 0 = ingen övertoning pågår
@@ -762,7 +988,8 @@ IdleFx idleWanted(uint32_t now) {
     return IDLE_GLOW;
 }
 
-void drawIdleFx(IdleFx fx, uint32_t since) {
+void drawIdleFx(uint8_t fx, uint32_t since) {
+    if (fx >= HOLIDAY_FX) { drawHoliday((Holiday)(fx - HOLIDAY_FX), clk()); return; }
     switch (fx) {
         case IDLE_COMETS: drawWinComets();         break;
         case IDLE_BLOCKS: drawWalkonBlocks(since); break;
@@ -782,7 +1009,7 @@ void drawIdleFx(IdleFx fx, uint32_t since) {
 
 void drawIdle() {
     const uint32_t now  = clk();
-    const IdleFx   want = idleWanted(now);
+    const uint8_t  want = gHoliday ? HOLIDAY_FX + gHoliday : (uint8_t)idleWanted(now);
     if (want != gIdleShown) {
         gIdlePrev      = gIdleShown;
         gIdlePrevSince = gIdleSince;
@@ -1191,7 +1418,28 @@ void setIdle(IdleFx fx, bool cycle, uint8_t set, uint8_t dwellMin) {
     gIdleDwellMs = (dwellMin ? dwellMin : IDLE_DWELL_DEFAULT_MIN) * 60000UL;
 }
 
-IdleFx idleNow() { Guard g; return gIdleShown; }
+IdleFx idleNow() {
+    Guard g;
+    return gIdleShown < IDLE_FX_COUNT ? (IdleFx)gIdleShown : idleWanted(clk());
+}
+
+void setHoliday(Holiday h, int32_t msFromMidnight) {
+    Guard g;
+    gHoliday = h <= HOLIDAY_NEW_YEAR ? h : HOLIDAY_NONE;
+    gNyRelMs = msFromMidnight;
+    gNyAt    = clk();
+}
+
+Holiday holiday() { Guard g; return gHoliday; }
+
+const char *holidayName(Holiday h) {
+    switch (h) {
+        case HOLIDAY_XMAS_EVE: return "Julafton — snö på rött";
+        case HOLIDAY_XMAS_DAY: return "Juldagen — rimfrost";
+        case HOLIDAY_NEW_YEAR: return "Nyår — champagne och tolvslaget";
+        default:               return "—";
+    }
+}
 
 const char *idleName(IdleFx fx) {
     switch (fx) {

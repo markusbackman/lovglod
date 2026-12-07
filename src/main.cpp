@@ -98,6 +98,8 @@ struct DemoItem {
     bool        sparkles;
     int8_t      lead;        // matchljuset: >0 leder, <0 under
     uint8_t     intensity;   // matchljuset: 0–255
+    Holiday     holiday;     // helgljuset, i standby
+    int32_t     holidayMs;   // nyår: ms i förhållande till tolvslaget när demon börjar
 };
 
 static const DemoItem kDemo[] = {
@@ -121,6 +123,11 @@ static const DemoItem kDemo[] = {
     {'n', "matchdag, ljusshow (hela dagen på 90 s)", LED_COUNTDOWN, false, 0, 0},
     {'a', "intåg, grönt och gult som byter", LED_WALKON_BLOCKS, false, 0, 0},
     {'m', "intåg, grön linje från mitten", LED_WALKON_LINE,  false, 0, 0},
+    {'j', "julafton, snö på rött",         LED_STANDBY,      false, 0, 0, HOLIDAY_XMAS_EVE},
+    {'k', "juldagen, rimfrost",            LED_STANDBY,      false, 0, 0, HOLIDAY_XMAS_DAY},
+    {'y', "nyårsafton, champagne",         LED_STANDBY,      false, 0, 0, HOLIDAY_NEW_YEAR, -3 * 3600 * 1000},
+    {'t', "tolvslaget, nedräkning och fyrverkeri", LED_STANDBY, false, 0, 0, HOLIDAY_NEW_YEAR,
+     -(int32_t)DEMO_MIDNIGHT_PRE_MS},
 };
 static const uint8_t kDemoCount = sizeof(kDemo) / sizeof(kDemo[0]);
 
@@ -158,6 +165,7 @@ static void demoSelect(int8_t idx) {
     // Standbyknapparna ska visa glöden och kometerna som de är, inte det
     // ljus mellan matcher som råkar vara valt.
     Leds::setIdle(IDLE_GLOW, false, IDLE_SET_ALL, IDLE_DWELL_DEFAULT_MIN);
+    Leds::setHoliday(kDemo[idx].holiday, kDemo[idx].holidayMs);
     demoMood(kDemo[idx]);
     Leds::lockMode(kDemo[idx].mode);
     status.demo  = kDemo[idx].name;
@@ -171,6 +179,7 @@ static void demoOff() {
     status.demo = "";
     Leds::setSparkles(false);
     Leds::setIdle(settings.idleFx, settings.idleCycle, settings.idleSet, settings.idleDwellMin);
+    Leds::setHoliday(HOLIDAY_NONE);      // loop() räknar fram dagens igen nästa varv
     Leds::unlockMode();
     Serial.println("[demo] av — normal drift igen");
 }
@@ -197,6 +206,13 @@ static void demoLoop() {
     // Pausen och segerdansen tar slut; spela om dem med en stund emellan.
     if ((m == LED_INTERMISSION && millis() - gDemoTick > 70000) ||
         (m == LED_DANCE && millis() - gDemoTick > DANCE_MS + 8000)) {
+        demoSelect(gDemoIdx);
+        return;
+    }
+    // Tolvslaget: en dryg minut nedräkning och några minuter fyrverkeri, sedan
+    // från början igen.
+    if (kDemo[gDemoIdx].key == 't' &&
+        millis() - gDemoTick > DEMO_MIDNIGHT_PRE_MS + DEMO_MIDNIGHT_POST_MS) {
         demoSelect(gDemoIdx);
         return;
     }
@@ -882,9 +898,44 @@ static void maybeReplayDance() {
 // "Bara match" tänds matchLeadMin före nedsläpp och släcks vid slutsignalen,
 // med tv-fördröjning som allt annat. Ett mål eller en segerdans som redan
 // brinner får brinna klart. Syns slutsignalen aldrig stänger matchfönstret.
+// ── Helgljus ────────────────────────────────────────────────────────────────
+// Julafton och juldagen hela dygnet, nyår från NEWYEAR_FROM_H på nyårsafton
+// till NEWYEAR_UNTIL_H på nyårsdagen, lokal tid. Räknas om varje varv; lampan
+// har ingen kalender, bara klockan.
+static Holiday gHolidayNow = HOLIDAY_NONE;
+static int32_t gNyMs       = 0;          // nyår: ms i förhållande till tolvslaget
+
+static Holiday holidayNow(int32_t &msFromMidnight) {
+    msFromMidnight = 0;
+    // Testriggens bildrutor ska bli desamma vilken dag natten än kör.
+    if (!settings.holidays || !gTimeSynced || Testrigg::testMode()) return HOLIDAY_NONE;
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    struct tm lt;
+    localtime_r(&tv.tv_sec, &lt);
+    const int mon = lt.tm_mon + 1, day = lt.tm_mday;
+    if (mon == 12 && day == 24) return HOLIDAY_XMAS_EVE;
+    if (mon == 12 && day == 25) return HOLIDAY_XMAS_DAY;
+    const bool eve     = mon == 12 && day == 31 && lt.tm_hour >= NEWYEAR_FROM_H;
+    const bool morning = mon == 1 && day == 1 && lt.tm_hour < NEWYEAR_UNTIL_H;
+    if (!eve && !morning) return HOLIDAY_NONE;
+    // Sekunder in på dygnet i stället för mktime(): ingen sommartid att ta
+    // hänsyn till i december, och millisekunderna följer med till tio slagen.
+    const int32_t sod = lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec;
+    msFromMidnight = (eve ? sod - 86400 : sod) * 1000 + (int32_t)(tv.tv_usec / 1000);
+    return HOLIDAY_NEW_YEAR;
+}
+
+// Nedräkningen och fyrverkeriet, då även "Bara match" tänds.
+static bool midnightShow() {
+    return gHolidayNow == HOLIDAY_NEW_YEAR && gNyMs >= -(int32_t)NEWYEAR_SHOW_PRE_S * 1000 &&
+           gNyMs < (int32_t)(NEWYEAR_FIREWORKS_S + 20) * 1000;
+}
+
 static bool lampAwake() {
     if (settings.lampMode == LAMP_ALWAYS) return true;
     if (settings.lampMode == LAMP_OFF)    return false;
+    if (midnightShow() && Leds::mode() == LED_STANDBY) return true;
 
     const LedMode m = Leds::mode();
     if (m == LED_GOAL || m == LED_DANCE || Leds::pendingGoals()) return true;
@@ -1552,6 +1603,9 @@ void loop() {
             // Förkontrollen här är bara för att slippa räkna; själva bytet går
             // via setModeIfIdle(), som gör kontrollen igen under listens lås —
             // rendertasken kan ha tänt ett köat mål sedan vi frågade.
+            gHolidayNow = holidayNow(gNyMs);
+            Leds::setHoliday(gHolidayNow, gNyMs);
+
             if (Leds::mode() != LED_GOAL && Leds::mode() != LED_UPDATING &&
                 Leds::mode() != LED_DANCE) {
                 if (victoryActive()) {
@@ -1591,7 +1645,8 @@ void loop() {
                         status.state = countdownText(left);
                     } else {
                         Leds::setModeIfIdle(LED_STANDBY);
-                        status.state = "Standby";
+                        status.state = gHolidayNow ? String("Helgljus: ") + Leds::holidayName(gHolidayNow)
+                                                   : String("Standby");
                     }
                 }
             }

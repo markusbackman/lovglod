@@ -413,11 +413,28 @@
 // tid utan ny tangent. Medan det står på hämtar lampan ingen matchdata.
 #define DEMO_TIMEOUT_MS     (10UL * 60 * 1000)
 
+// Demon av tolvslaget börjar så här långt före och spelar fyrverkeriet så
+// länge efter, sedan börjar den om.
+#define DEMO_MIDNIGHT_PRE_MS  75000UL
+#define DEMO_MIDNIGHT_POST_MS 150000UL
+
 // Ljuset mellan matcher (setIdle() i leds.h). Växlingen byter effekt var
 // IDLE_DWELL_DEFAULT_MIN:e minut om inget annat valts, och tonar över från den
 // gamla till den nya på IDLE_XFADE_MS.
 #define IDLE_DWELL_DEFAULT_MIN 15
 #define IDLE_XFADE_MS          2500
+
+// Helgljuset (setHoliday() i leds.h). Julafton och juldagen hela dygnet.
+// Nyår från NEWYEAR_FROM_H på nyårsafton till NEWYEAR_UNTIL_H på nyårsdagen,
+// lokal tid. Fyrverkeriet efter tolvslaget glesnar ut över
+// NEWYEAR_FIREWORKS_S, sedan tar champagnen vid igen.
+//
+// "Bara match" tänds för tolvslaget: från NEWYEAR_SHOW_PRE_S före till
+// fyrverkeriets slut. Champagnen runt omkring syns bara med "Alltid på".
+#define NEWYEAR_FROM_H       18
+#define NEWYEAR_UNTIL_H      3
+#define NEWYEAR_FIREWORKS_S  600
+#define NEWYEAR_SHOW_PRE_S   60
 
 // TV-fördröjning. Live-datan från SHL kommer före tv-bilden — utan fördröjning
 // skulle lampan avslöja målet för alla i rummet innan det syns på skärmen.

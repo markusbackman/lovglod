@@ -457,6 +457,8 @@ void handleStatus() {
         }
         row("Mellan matcher", idle);
     }
+    if (Leds::holiday() && settings.lampMode != LAMP_OFF)
+        row("Helgljus", Leds::holidayName(Leds::holiday()), true);
     // Påslaget felsökningsläge betyder att lampan inte följer SHL. Det ska
     // synas även för den som aldrig fäller ut Avancerat.
     if (settings.debugPush)
@@ -528,6 +530,13 @@ void handleStatus() {
     p += F("> Ljusshow som räknar ner på matchdagen</label>"
            "<p class=note>Från sex timmar före nedsläpp: läktaren fylls från spetsen "
            "och strålkastare sveper, allt fortare fram till intåget.</p>"
+           "<input type=hidden name=hlform value=1>"
+           "<label class=check><input type=checkbox name=holidays value=1");
+    p += settings.holidays ? F(" checked") : F("");
+    p += F("> Helgljus på julafton, juldagen och nyår</label>"
+           "<p class=note>Snö på rött på julafton och rimfrost på juldagen. Champagne på "
+           "nyårsafton, nedräkning från 23:59 och fyrverkeri vid tolvslaget — det syns "
+           "även med Bara match. Matchen går alltid före.</p>"
            "<label for=bright>Ljusstyrka <output id=bv>");
     p += String(settings.brightness);
     p += F("</output> av 255</label>"
@@ -750,6 +759,7 @@ void handleSettings() {
         settings.idleDwellMin = (uint8_t)constrain(d, 1, 240);
     }
     if (server.hasArg("cdform")) settings.countdown = server.hasArg("countdown");
+    if (server.hasArg("hlform")) settings.holidays  = server.hasArg("holidays");
     if (server.hasArg("leadmin"))
         settings.matchLeadMin = server.arg("leadmin").toInt() == 30 ? 30 : 15;
     if (server.hasArg("goaldly"))
@@ -839,6 +849,10 @@ const DemoButton kLightButtons[] = {
     {'n', "Matchdag — ljusshow som räknar ner (hela dagen på 90 s)"},
     {'a', "Intåg — grönt och gult som byter"},
     {'m', "Intåg — grön linje från mitten"},
+    {'j', "Julafton — snö på rött"},
+    {'k', "Juldagen — rimfrost"},
+    {'y', "Nyårsafton — champagne"},
+    {'t', "Tolvslaget — nedräkning och fyrverkeri (75 s före till 2,5 min efter)"},
 };
 const DemoButton kLightOverlays[] = {
     {'g', "Mål — vanligt (12 s)"},

@@ -169,6 +169,7 @@ void cmdStatus() {
     d["state"]     = status.state;
     d["mode"]      = modeKey(Leds::mode());
     d["idle"]      = (int)Leds::idleNow();
+    d["holiday"]   = (int)Leds::holiday();
     d["demo"]      = status.demo;
     d["test"]      = gTest;
     d["frozen"]    = Leds::testFrozen();
@@ -259,6 +260,7 @@ void cmdSettings() {
     d["idleSet"]    = settings.idleSet;
     d["idleDwell"]  = settings.idleDwellMin;
     d["countdown"]  = settings.countdown;
+    d["holidays"]   = settings.holidays;
     d["teleBasic"]  = settings.telemetryBasic;
     d["teleExt"]    = settings.telemetryExtended;
     d["victoryUntil"] = settings.victoryUntil;
