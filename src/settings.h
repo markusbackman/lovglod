@@ -37,11 +37,11 @@ struct Settings {
     uint8_t idleDwellMin;     // minuter per effekt i växlingen
 
     // Ljusshowen som räknar ner på matchdagen, se COUNTDOWN_S i config.h.
-    // På från start; av betyder vanligt ljus fram till intåget.
+    // Alltid på sedan v1.9.0-rc9: load() sätter den, statussidan har ingen ruta.
     bool    countdown;
 
     // Helgljuset: julafton, juldagen och nyår, se setHoliday() i leds.h.
-    // På från start.
+    // Alltid på sedan v1.9.0-rc9, som countdown.
     bool    holidays;
 
     // Backoff: räknare för en version som inte går att installera.

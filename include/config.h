@@ -395,7 +395,7 @@
 // 30 dioder är det 24 minuter per diod och sida. Ovanpå sveper strålkastare,
 // en guld till att börja med och en grön till när det drar ihop sig, långsamt
 // och allt lite fortare. Sista kvarten andas hela listen mjukt mot guld, allt
-// tätare — en uppladdning, inget stroboskop. Går att slå av på statussidan.
+// tätare — en uppladdning, inget stroboskop. Alltid på.
 // Intensiteten följer en kurva i tre raka steg: 0 vid COUNTDOWN_S, 45 % en
 // timme före, 75 % en kvart före och full vid intåget.
 #define COUNTDOWN_S         (6L * 60 * 60)

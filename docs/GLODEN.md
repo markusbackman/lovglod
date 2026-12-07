@@ -394,8 +394,8 @@ Inne i matchfönstret gäller samma vakt som för intåget: går matchklockan re
 Uppspelningar och mockserverns push får ingen nedräkning. Med lampläget *Bara
 match* syns bara den del som ligger efter att lampan tänts.
 
-Går att slå av under Inställningar på statussidan (*Ljusshow som räknar ner på
-matchdagen*). I demoläget spelas hela dagen upp på 90 sekunder: tangent `n` i
+Nedräkningen är alltid på — sedan v1.9.0-rc9 finns ingen inställning för den.
+I demoläget spelas hela dagen upp på 90 sekunder: tangent `n` i
 seriemonitorn, och under *Testa ljuset*.
 
 ### `LED_WALKON_BLOCKS` och `LED_WALKON_LINE` — intåget
@@ -554,8 +554,8 @@ gröna kometerna kommer tillbaka när helgen är över.
 
 Med lampläget **Bara match** tänds lampan för tolvslaget: från 23:59 till
 fyrverkeriet tagit slut. Champagnen och julens ljus syns bara med **Alltid
-på**, och med **Av** syns ingenting. Helgljuset slås av och på under
-**Inställningar** (på från start), och alla fyra går att se på **Testa ljuset**
+på**, och med **Av** syns ingenting. Helgljuset är alltid på — sedan
+v1.9.0-rc9 finns ingen inställning för det — och alla fyra går att se på **Testa ljuset**
 — tolvslaget som 75 s nedräkning och 2,5 min fyrverkeri om och om igen.
 
 Tiderna står i `include/config.h` (`NEWYEAR_*`). Prototypen effekterna valdes
