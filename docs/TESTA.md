@@ -342,31 +342,42 @@ En körning som aldrig kom igång (lampan svarar inte, inget nät) görs om näs
 varv, högst tre gånger per release. Loggen ligger i `resultat/vakt.log`, och
 vad som provats i `resultat/vakt.json`.
 
+Riggen i dag är en Mac mini från 2012 med **Omarchy** (Arch Linux). macOS
+Catalina var för gammalt för dagens `gh` och `opencv`. Vakten går som en
+systemd-timer för användaren; samma skript fungerar på en Mac med LaunchAgents.
+
 Datorn behöver:
 
-1. En användare med **automatisk inloggning** (FileVault av). Vakten kör som
-   LaunchAgent i skrivbordssessionen, där den når nyckelringen (`gh`) och
-   kameran.
-2. `git`, `gh` (inloggad med `gh auth login`), PlatformIO i `~/.platformio`
-   (för esptool) och en Python med testriggens beroenden.
-3. Repot klonat, och `tools/testrigg/rigg.toml` med en `[vakt]`-del (se
-   `rigg.example.toml`).
+1. `git`, `gh` (inloggad med `gh auth login`), PlatformIO i `~/.platformio`
+   (för esptool) och en Python med testriggens beroenden, t.ex.
+   `uv venv tools/testrigg/.venv`.
+2. Åtkomst till serieporten: på Arch är `/dev/ttyUSB0` grupp `uucp`
+   (`sudo gpasswd -a $USER uucp`, logga ut och in).
+3. Repot klonat, och `tools/testrigg/rigg.toml` med `port` och en
+   `[vakt]`-del (se `rigg.example.toml`). `gren` styr vilken gren vakten
+   hämtar testriggen från.
 4. Sedan, i `tools/testrigg`:
 
    ```bash
    ./installera-vakt.sh /sökväg/till/python
    ```
 
-   Det lägger in två LaunchAgents: `se.lovglod.vakt` (var femtonde minut) och
-   `se.lovglod.vaken` (`caffeinate`, så att datorn inte somnar — utan sudo).
+   På Linux lägger det in `lovglod-vakt.timer` (två minuter efter start, sedan
+   var femtonde minut) och kör vakten under `systemd-inhibit` så att datorn
+   inte somnar mitt i. På macOS blir det två LaunchAgents:
+   `se.lovglod.vakt` och `se.lovglod.vaken` (`caffeinate`).
    `./installera-vakt.sh --av` tar bort dem.
+
+Att tänka på med Omarchy:
+
+- Disken är krypterad (LUKS), så lösenordet måste skrivas in vid varje
+  omstart. Efter ett strömavbrott står riggen still tills någon gör det.
+- Brandväggen (ufw) är på. `sudo ufw allow ssh` för att nå riggen utifrån.
+- `sudo loginctl enable-linger $USER` om timern ska gå utan att någon är
+  inloggad.
 
 `python vakt.py --prova` visar vad nästa varv skulle göra;
 `python vakt.py --tagg v1.9.0-rc9` provar en viss release igen.
-
-En gammal Mac på Catalina (10.15) fungerar, med två undantag: Homebrew och de
-senaste `gh` går inte att köra (`gh` 2.62 går), och `opencv-python` måste vara
-4.6 med `numpy<2` — senare hjul kräver nyare macOS.
 
 ## Protokollet över seriekabeln
 
