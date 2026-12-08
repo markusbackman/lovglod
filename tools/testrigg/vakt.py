@@ -31,6 +31,7 @@ import argparse
 import fcntl
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -179,7 +180,39 @@ def update_repo(branch: str) -> None:
         HISTORY.write_text("\n".join(merged) + "\n", encoding="utf-8")
 
 
-def run_natt(tag: str, cfg: dict) -> tuple[str, bool, str, Path | None]:
+def prepare_tests(tag: str) -> Path | None:
+    """Checka ut taggen i en egen worktree (.cache/prov), så att testerna,
+    referensbilderna och config.h är de som hör till rc:n. Vakten och natt.py
+    kommer fortfarande från grenen. rigg.toml och resultat/ pekas om till
+    riggens egna, så att resultaten hamnar där de alltid gjort.
+    Svarar testriggsmappen i utcheckningen, eller None om taggen saknar en."""
+    wt = RIGG / ".cache" / "prov"
+    t = wt / "tools" / "testrigg"
+    links = (t / "resultat", t / "rigg.toml")
+    for link in links:
+        if link.is_symlink():
+            link.unlink()
+    git = lambda *a: subprocess.run(["git", *a], cwd=REPO, check=True,
+                                    capture_output=True, text=True)
+    git("fetch", "--quiet", "--force", "origin", f"refs/tags/{tag}:refs/tags/{tag}")
+    if (wt / ".git").exists():
+        subprocess.run(["git", "checkout", "--quiet", "--force", "--detach", tag],
+                       cwd=wt, check=True, capture_output=True, text=True)
+        subprocess.run(["git", "clean", "-fdq"], cwd=wt, check=True)
+    else:
+        git("worktree", "prune")
+        git("worktree", "add", "--quiet", "--force", "--detach", str(wt), tag)
+    if not (t / "conftest.py").exists():
+        return None
+    res = t / "resultat"
+    if res.exists():
+        shutil.rmtree(res)
+    res.symlink_to(RESULTS, target_is_directory=True)
+    (t / "rigg.toml").symlink_to(RIGG / "rigg.toml")
+    return t
+
+
+def run_natt(tag: str, cfg: dict, tests: Path | None = None) -> tuple[str, bool, str, Path | None]:
     """Kör natt.py mot taggen. Svarar (utfall, provad, rad, nattmappen):
     provad=False betyder att körningen aldrig kom igång och ska göras om."""
     before = set(RESULTS.glob("natt-*"))
@@ -187,6 +220,8 @@ def run_natt(tag: str, cfg: dict) -> tuple[str, bool, str, Path | None]:
     cmd = [sys.executable, str(RIGG / "natt.py"), "-m", cfg["markorer"]]
     if cfg["usb"]:
         cmd.append("--usb")
+    if tests:
+        cmd += ["--tester", str(tests)]
     cmd.append(tag)
     if cfg["pytest"]:
         cmd += ["--", *cfg["pytest"]]
@@ -270,7 +305,7 @@ def main() -> int:
         return 0
     entry = state.get(tag, {"forsok": 0})
     if args.prova:
-        print(f"{tag}: skulle provas på grenen {cfg['gren']} med -m \"{cfg['markorer']}\""
+        print(f"{tag}: skulle provas med testerna från {tag} (vakten från {cfg['gren']}) med -m \"{cfg['markorer']}\""
               f"{' över USB' if cfg['usb'] else ' över OTA'}")
         return 0
 
@@ -280,10 +315,17 @@ def main() -> int:
     except subprocess.CalledProcessError as e:
         say(f"  git pull misslyckades: {e}")
         return 1
+    # Testerna från rc-taggen, så att de matchar firmwaren som provas.
+    try:
+        tests = prepare_tests(tag)
+    except subprocess.CalledProcessError as e:
+        say(f"  kunde inte checka ut {tag}: {(e.stderr or '').strip()[:200]}")
+        return 1
+    say(f"  tester från {tag}" if tests else f"  {tag} saknar testriggen — tester från {cfg['gren']}")
     # Den hämtade natt.py kan vara nyare än den här vakten; den körs i en egen process.
     set_status(tag, "pending", "testriggen provar releasen")
     t0 = time.time()
-    outcome, tested, text, natt_dir = run_natt(tag, cfg)
+    outcome, tested, text, natt_dir = run_natt(tag, cfg, tests)
     minutes = round((time.time() - t0) / 60)
     say(f"  {outcome}: {text}")
     counts, failed = pytest_summary(natt_dir, tag)

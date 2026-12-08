@@ -185,6 +185,9 @@ def main() -> int:
                          "men provar inte OTA-vägen. Ingen OTA-server, inget nätverk till datorn.")
     ap.add_argument("--prova", action="store_true",
                     help="hämta releaserna, hitta lampan och visa planen — byt inget")
+    ap.add_argument("--tester", type=Path, default=None,
+                    help="testriggsmapp att köra pytest från (standard: den här). Vakten pekar "
+                         "på en utcheckning av rc-taggen, så att testerna matchar firmwaren.")
     ap.add_argument("pytest_args", nargs=argparse.REMAINDER,
                     help="efter --: skickas vidare till pytest, t.ex. -- --cykler 5")
     args = ap.parse_args()
@@ -289,13 +292,14 @@ def main() -> int:
                 if (RESULTS / tag.lstrip("v")).exists() else set()
             # --port=… i ett stycke: som två argument läser pytest porten som en
             # testsökväg innan conftest laddats, och rootdir blir /dev.
-            cmd = [sys.executable, "-m", "pytest", "--rootdir", str(RIGG), "-m", args.markers,
+            tests_dir = (args.tester or RIGG).resolve()
+            cmd = [sys.executable, "-m", "pytest", "--rootdir", str(tests_dir), "-m", args.markers,
                    "-p", "no:cacheprovider", f"--port={port}"] \
                 + ([f"--rigg={args.rigg}"] if args.rigg else []) + extra
             say(f"  pytest -m \"{args.markers}\" …", log)
             with open(out / f"{tag}.log", "w", encoding="utf-8") as fh:
                 try:
-                    rc = subprocess.run(cmd, cwd=RIGG, stdout=fh, stderr=subprocess.STDOUT,
+                    rc = subprocess.run(cmd, cwd=tests_dir, stdout=fh, stderr=subprocess.STDOUT,
                                         timeout=PYTEST_S).returncode
                     row["pytest"] = {0: "godkänd", 1: "tester föll", 5: "inga tester kördes"}.get(
                         rc, f"avslutades med {rc}")

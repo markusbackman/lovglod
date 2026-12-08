@@ -338,6 +338,13 @@ hämtar testriggen, kör `natt.py` mot releasen och svarar på två sätt:
   grön innan en rc blir stabil.
 - **En push-notis** via ntfy.sh, om `[vakt] ntfy` i `rigg.toml` har ett ämne.
 
+Testerna kommer från **rc-taggen**, inte från grenen: vakten checkar ut
+taggen i `tools/testrigg/.cache/prov` och kör pytest därifrån, så att tester,
+referensbilder och `config.h` hör ihop med firmwaren som provas. Vakten och
+`natt.py` själva kommer från grenen i `[vakt] gren`, och `rigg.toml` och
+`resultat/` pekas om till riggens egna. En tagg som är äldre än testriggen
+provas med grenens tester. För hand: `python natt.py --tester <mapp> v1.9.0-rc9`.
+
 En körning som aldrig kom igång (lampan svarar inte, inget nät) görs om nästa
 varv, högst tre gånger per release. Loggen ligger i `resultat/vakt.log`, och
 vad som provats i `resultat/vakt.json`.
