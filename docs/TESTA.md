@@ -16,6 +16,7 @@ till, och utan dem hoppas de testerna över.
 - [Nivåerna — vad som körs när](#nivåerna--vad-som-körs-när)
 - [Testerna](#testerna)
 - [Långkörningen (soak)](#långkörningen-soak)
+- [Riggdatorn](#riggdatorn)
 - [Protokollet över seriekabeln](#protokollet-över-seriekabeln)
 - [Det testriggen inte kan se](#det-testriggen-inte-kan-se)
 
@@ -325,6 +326,47 @@ omstart, eller en heap eller ett största block som sjunker mer än 200 B/h
 över minst sex timmar sedan senaste omstarten. Den nattliga omstarten ger
 heapen en ny start varje natt, men den ska inte vara det enda som håller
 lampan frisk.
+
+## Riggdatorn
+
+En egen dator med lampan inkopplad kan prova varje ny pre-release själv.
+`vakt.py` frågar GitHub var femtonde minut efter den senaste pre-releasen,
+hämtar testriggen, kör `natt.py` mot releasen och svarar på två sätt:
+
+- **Statusen `testrigg`** på taggens commit på GitHub: pending medan den kör,
+  sedan success eller failure med en rad om vad som hände. Kolla att den är
+  grön innan en rc blir stabil.
+- **En push-notis** via ntfy.sh, om `[vakt] ntfy` i `rigg.toml` har ett ämne.
+
+En körning som aldrig kom igång (lampan svarar inte, inget nät) görs om nästa
+varv, högst tre gånger per release. Loggen ligger i `resultat/vakt.log`, och
+vad som provats i `resultat/vakt.json`.
+
+Datorn behöver:
+
+1. En användare med **automatisk inloggning** (FileVault av). Vakten kör som
+   LaunchAgent i skrivbordssessionen, där den når nyckelringen (`gh`) och
+   kameran.
+2. `git`, `gh` (inloggad med `gh auth login`), PlatformIO i `~/.platformio`
+   (för esptool) och en Python med testriggens beroenden.
+3. Repot klonat, och `tools/testrigg/rigg.toml` med en `[vakt]`-del (se
+   `rigg.example.toml`).
+4. Sedan, i `tools/testrigg`:
+
+   ```bash
+   ./installera-vakt.sh /sökväg/till/python
+   ```
+
+   Det lägger in två LaunchAgents: `se.lovglod.vakt` (var femtonde minut) och
+   `se.lovglod.vaken` (`caffeinate`, så att datorn inte somnar — utan sudo).
+   `./installera-vakt.sh --av` tar bort dem.
+
+`python vakt.py --prova` visar vad nästa varv skulle göra;
+`python vakt.py --tagg v1.9.0-rc9` provar en viss release igen.
+
+En gammal Mac på Catalina (10.15) fungerar, med två undantag: Homebrew och de
+senaste `gh` går inte att köra (`gh` 2.62 går), och `opencv-python` måste vara
+4.6 med `numpy<2` — senare hjul kräver nyare macOS.
 
 ## Protokollet över seriekabeln
 

@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Vakten: provar varje ny pre-release på riggen, utan att någon startar den.
+
+Körs av launchd på riggdatorn var femtonde minut (se docs/TESTA.md,
+"Riggdatorn"). Varje gång:
+
+  1. Frågar GitHub efter pre-releaserna sedan den senaste stabila och tar
+     den äldsta som inte är provad och har sin firmware.json (bygget klart).
+     En per varv, så att missade rc:er tas igen. Finns ingen händer ingenting.
+     En release som provats någon annanstans markeras "hoppad" i vakt.json.
+  2. Hämtar den senaste testriggen (git pull på grenen i [vakt] gren).
+  3. Sätter statusen "testrigg" på taggens commit till pending, och kör
+     natt.py mot releasen.
+  4. Sätter statusen till success eller failure, med en rad om vad som hände,
+     och skickar en push-notis om [vakt] ntfy är ifyllt: antalen, vilka tester
+     som föll och vad som är nytt eller fixat sedan förra provade releasen.
+
+En körning som inte kom igång (ingen lampa, inget nät) räknas inte som provad:
+nästa varv försöker igen, högst tre gånger per release.
+
+    python vakt.py            # ett varv, som launchd kör det
+    python vakt.py --prova    # visa vad som skulle hända, ändra inget
+    python vakt.py --tagg v1.9.0-rc9   # prova just den, även om den är provad
+
+Inställningarna ligger i rigg.toml under [vakt]; se rigg.example.toml.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import re
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.request
+from pathlib import Path
+
+RIGG = Path(__file__).resolve().parent
+REPO = RIGG.parent.parent
+RESULTS = RIGG / "resultat"
+STATE = RESULTS / "vakt.json"
+LOG = RESULTS / "vakt.log"
+HISTORY = RESULTS / "historik.jsonl"
+CONTEXT = "testrigg"
+MAX_ATTEMPTS = 3
+NATT_S = 4 * 3600                   # natt.py har egna tidsgränser; det här är nödbromsen
+
+
+def say(msg: str) -> None:
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {msg}"
+    print(line, flush=True)
+    with open(LOG, "a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
+
+
+def settings() -> dict:
+    path = RIGG / "rigg.toml"
+    d = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    v = d.get("vakt", {})
+    return {
+        "gren": v.get("gren", "main"),
+        "usb": v.get("usb", True),
+        "markorer": v.get("markorer", "not ota and not slow"),
+        "pytest": list(v.get("pytest", [])),
+        "ntfy": v.get("ntfy", ""),
+    }
+
+
+def gh(*args: str) -> str:
+    return subprocess.run(["gh", *args], cwd=REPO, capture_output=True, text=True,
+                          check=True).stdout
+
+
+def candidates() -> list[str]:
+    """Pre-releaserna sedan den senaste stabila, äldst först."""
+    rels = json.loads(gh("release", "list", "--limit", "40", "--json",
+                         "tagName,isPrerelease,isDraft"))
+    out = []
+    for r in rels:                       # nyast först
+        if r["isDraft"]:
+            continue
+        if not r["isPrerelease"]:
+            break
+        out.append(r["tagName"])
+    return out[::-1]
+
+
+def has_firmware(tag: str) -> bool:
+    assets = json.loads(gh("release", "view", tag, "--json", "assets"))["assets"]
+    names = {a["name"] for a in assets}
+    return {"firmware.bin", "firmware.json"} <= names
+
+
+def set_status(tag: str, state: str, text: str) -> None:
+    try:
+        sha = gh("api", f"repos/{{owner}}/{{repo}}/commits/{tag}", "--jq", ".sha").strip()
+        gh("api", "-X", "POST", f"repos/{{owner}}/{{repo}}/statuses/{sha}",
+           "-f", f"state={state}", "-f", f"context={CONTEXT}",
+           "-f", f"description={text[:140]}")
+    except subprocess.CalledProcessError as e:
+        say(f"  kunde inte sätta statusen på {tag}: {e.stderr.strip()[:200]}")
+
+
+def notify(topic: str, title: str, text: str, ok: bool) -> None:
+    """Push-notis via ntfy.sh. JSON i stället för rubriker: då kommer å, ä och ö
+    fram i rubriken."""
+    if not topic:
+        return
+    body = json.dumps({"topic": topic, "title": title, "message": text,
+                       "tags": ["white_check_mark" if ok else "x"],
+                       "priority": 3 if ok else 4}).encode("utf-8")
+    req = urllib.request.Request("https://ntfy.sh/", data=body, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=20).read()
+    except Exception as e:  # noqa: BLE001
+        say(f"  notisen gick inte fram: {e}")
+
+
+def pytest_summary(natt_dir: Path | None, tag: str) -> tuple[dict, list[str]]:
+    """Antalen (passed, failed …) och de fallna testerna ur pytest-utskriften."""
+    log = natt_dir / f"{tag}.log" if natt_dir else None
+    if not log or not log.exists():
+        return {}, []
+    text = log.read_text(encoding="utf-8", errors="replace")
+    failed = [m.group(1) for m in re.finditer(r"^(?:FAILED|ERROR) tests/(\S+)", text, re.M)]
+    counts = {}
+    last = [ln for ln in text.splitlines() if re.match(r"^=+ .*\d+ (passed|failed|error)", ln)]
+    if last:
+        for n, what in re.findall(r"(\d+) (passed|failed|skipped|deselected|errors?)", last[-1]):
+            counts[what] = int(n)
+    return counts, failed
+
+
+def push_text(tag: str, text: str, counts: dict, failed: list[str], prev: dict | None) -> str:
+    """Notisens brödtext: antalen, vad som är nytt sedan förra releasen och
+    vad som fortfarande faller."""
+    lines = []
+    if counts:
+        lines.append(", ".join(f"{counts[k]} {k}" for k in
+                               ("passed", "failed", "errors", "error", "skipped") if k in counts))
+    else:
+        lines.append(text)
+    if prev is not None and prev.get("fallna") is not None:
+        before = set(prev["fallna"])
+        new, fixed = [f for f in failed if f not in before], [f for f in before if f not in failed]
+        if new:
+            lines.append(f"Nya fel sedan {prev['tagg']}:")
+            lines += [f"• {f}" for f in new]
+        if fixed:
+            lines.append(f"Fixat sedan {prev['tagg']}: {len(fixed)}")
+            lines += [f"✓ {f}" for f in fixed]
+        old = [f for f in failed if f in before]
+        if old:
+            lines.append(f"Faller fortfarande: {len(old)}")
+            lines += [f"• {f}" for f in old]
+    elif failed:
+        lines.append("Föll:")
+        lines += [f"• {f}" for f in failed]
+    return "\n".join(lines)[:3800]
+
+
+def update_repo(branch: str) -> None:
+    """git pull utan att tappa riggens egna rader i historik.jsonl, som är
+    incheckad men skrivs av varje körning."""
+    local = HISTORY.read_text(encoding="utf-8").splitlines() if HISTORY.exists() else []
+    subprocess.run(["git", "checkout", "--", str(HISTORY)], cwd=REPO, check=False,
+                   capture_output=True)
+    subprocess.run(["git", "fetch", "--quiet", "origin", branch], cwd=REPO, check=True)
+    subprocess.run(["git", "checkout", "--quiet", "-B", branch, f"origin/{branch}"],
+                   cwd=REPO, check=True)
+    upstream = HISTORY.read_text(encoding="utf-8").splitlines() if HISTORY.exists() else []
+    seen = set(upstream)
+    merged = upstream + [ln for ln in local if ln not in seen]
+    if merged:
+        HISTORY.write_text("\n".join(merged) + "\n", encoding="utf-8")
+
+
+def run_natt(tag: str, cfg: dict) -> tuple[str, bool, str, Path | None]:
+    """Kör natt.py mot taggen. Svarar (utfall, provad, rad, nattmappen):
+    provad=False betyder att körningen aldrig kom igång och ska göras om."""
+    before = set(RESULTS.glob("natt-*"))
+    # Flaggorna före taggen: natt.py:s REMAINDER sväljer allt efter versionerna.
+    cmd = [sys.executable, str(RIGG / "natt.py"), "-m", cfg["markorer"]]
+    if cfg["usb"]:
+        cmd.append("--usb")
+    cmd.append(tag)
+    if cfg["pytest"]:
+        cmd += ["--", *cfg["pytest"]]
+    say(f"  {' '.join(cmd[1:])}")
+    try:
+        rc = subprocess.run(cmd, cwd=RIGG, timeout=NATT_S).returncode
+    except subprocess.TimeoutExpired:
+        return "failure", True, f"natt.py hängde sig efter {NATT_S // 3600} h", None
+    new = sorted(set(RESULTS.glob("natt-*")) - before)
+    summary = new[-1] / "sammanfattning.json" if new else None
+    if not summary or not summary.exists():
+        tail = ""
+        if new and (new[-1] / "natt.log").exists():
+            lines = (new[-1] / "natt.log").read_text(encoding="utf-8").strip().splitlines()
+            tail = lines[-1].split("  ", 1)[-1] if lines else ""
+        return "error", False, f"kom inte igång (natt.py {rc}): {tail}"[:200], None
+    row = next((r for r in json.loads(summary.read_text(encoding="utf-8"))
+                if r["tag"] == tag), None)
+    if not row:
+        return "error", False, "natt.py körde inte versionen", new[-1]
+    if not row["install"].startswith(("ok", "kördes redan")):
+        return "failure", True, f"installationen: {row['install']}", new[-1]
+    text = f"{row['pytest']} på {row['minuter']} min"
+    ok = row["pytest"] in ("godkänd",)
+    return ("success" if ok else "failure"), True, text, new[-1]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--prova", action="store_true", help="visa vad som skulle hända")
+    ap.add_argument("--tagg", default=None, help="prova just den här releasen")
+    ap.add_argument("--notis", default=None, metavar="TAGG",
+                    help="skicka om notisen för en redan provad release, kör inget")
+    args = ap.parse_args()
+
+    RESULTS.mkdir(exist_ok=True)
+    cfg = settings()
+    state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
+
+    if args.notis:
+        e = state.get(args.notis)
+        if not e or e.get("fallna") is None:
+            print(f"{args.notis}: ingen provad körning med resultat i {STATE.name}")
+            return 1
+        prev = max(((t, x) for t, x in state.items() if t != args.notis
+                    and x.get("fallna") is not None and x["tid"] < e["tid"]),
+                   key=lambda tx: tx[1]["tid"], default=None)
+        prev = dict(prev[1], tagg=prev[0]) if prev else None
+        title = (f"LövGlöd {args.notis}: "
+                 + {"success": "godkänd", "failure": "föll"}.get(e["utfall"], "kom inte igång")
+                 + f" ({e['minuter']} min)")
+        text = push_text(args.notis, e["text"], e["antal"], e["fallna"], prev)
+        print(title + "\n" + text)
+        notify(cfg["ntfy"], title, text, e["utfall"] == "success")
+        return 0
+
+    # Timern startar inget nytt varv medan ett pågår, men en manuell körning kan.
+    lock = open(RESULTS / ".vakt.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("En vakt kör redan.")
+        return 0
+
+    def done(t: str) -> bool:
+        e = state.get(t, {"forsok": 0})
+        return e.get("utfall") in ("success", "failure", "hoppad") or e["forsok"] >= MAX_ATTEMPTS
+
+    # En release per varv, äldst först: missade rc:er tas igen innan den nyaste.
+    try:
+        tags = [args.tagg] if args.tagg else [t for t in candidates() if not done(t)]
+        tag = next((t for t in tags if has_firmware(t)), None)
+    except subprocess.CalledProcessError as e:
+        say(f"GitHub svarar inte: {e.stderr.strip()[:200]}")
+        return 1
+    if args.prova:
+        print(f"Oprovade: {' '.join(tags) or 'inga'}")
+    if not tag:
+        if args.prova and tags:
+            print("firmware.json saknas än för alla — bygget pågår")
+        return 0
+    entry = state.get(tag, {"forsok": 0})
+    if args.prova:
+        print(f"{tag}: skulle provas på grenen {cfg['gren']} med -m \"{cfg['markorer']}\""
+              f"{' över USB' if cfg['usb'] else ' över OTA'}")
+        return 0
+
+    say(f"── {tag} (försök {entry['forsok'] + 1})")
+    try:
+        update_repo(cfg["gren"])
+    except subprocess.CalledProcessError as e:
+        say(f"  git pull misslyckades: {e}")
+        return 1
+    # Den hämtade natt.py kan vara nyare än den här vakten; den körs i en egen process.
+    set_status(tag, "pending", "testriggen provar releasen")
+    t0 = time.time()
+    outcome, tested, text, natt_dir = run_natt(tag, cfg)
+    minutes = round((time.time() - t0) / 60)
+    say(f"  {outcome}: {text}")
+    counts, failed = pytest_summary(natt_dir, tag)
+
+    # Förra provade releasen, att jämföra de fallna testerna med.
+    prev = None
+    for t, e in state.items():
+        if t != tag and e.get("fallna") is not None and e.get("tid", "") < time.strftime("%Y-%m-%d %H:%M"):
+            if prev is None or e["tid"] > prev["tid"]:
+                prev = dict(e, tagg=t)
+
+    entry["forsok"] += 1
+    entry.update(utfall=outcome if tested else None, text=text,
+                 tid=time.strftime("%Y-%m-%d %H:%M"), minuter=minutes)
+    if counts:
+        entry.update(antal=counts, fallna=failed)
+    state[tag] = entry
+    STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    gave_up = not tested and entry["forsok"] >= MAX_ATTEMPTS
+    if tested or gave_up:
+        set_status(tag, "success" if outcome == "success" else
+                   "failure" if outcome == "failure" else "error", text)
+        notify(cfg["ntfy"], f"LövGlöd {tag}: "
+               + {"success": "godkänd", "failure": "föll"}.get(outcome, "kom inte igång")
+               + f" ({minutes} min)", push_text(tag, text, counts, failed, prev),
+               outcome == "success")
+    else:
+        set_status(tag, "pending", f"försök {entry['forsok']}: {text}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

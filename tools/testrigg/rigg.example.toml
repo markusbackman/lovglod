@@ -47,3 +47,17 @@ show_max_us = 6000
 sena_bildrutor_andel = 0.01
 effekt_max_w = 20.0           # 3 A × 5 V strömtak + ESP32 + nätdelens förluster
 uppkoppling_max_s = 60
+
+[vakt]
+# Bara på riggdatorn: vakt.py provar varje ny pre-release (se docs/TESTA.md,
+# "Riggdatorn"). Grenen som testriggen hämtas från före varje körning.
+gren = "main"
+# true = firmware skrivs över USB (esptool). false = över OTA, som lamporna
+# gör det — kräver att lampan når datorn på [ota] port.
+usb = true
+# pytest -m. OTA-testerna startar en egen server och går inte ihop med natt.py.
+markorer = "not ota and not slow"
+# Extra argument till pytest, t.ex. ["--cykler", "3"].
+pytest = []
+# Ämnet på ntfy.sh som får en push-notis efter varje körning. Tomt = ingen notis.
+ntfy = ""

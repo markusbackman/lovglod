@@ -32,6 +32,7 @@ klarar sig utan: uppstarten ur loggen, kallstarterna, webben och effekten.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -329,6 +330,9 @@ def main() -> int:
     for r in results:
         say(f"  {r['tag']:<14} installation: {r['install']:<14} tester: {r['pytest'] or '—':<20} "
             f"{r['minuter']:>3} min  {r['rapport']}", log)
+    # Samma sak maskinläsbart, för vakt.py som rapporterar vidare.
+    (out / "sammanfattning.json").write_text(json.dumps(results, ensure_ascii=False, indent=1),
+                                             encoding="utf-8")
     rc = subprocess.run([sys.executable, str(RIGG / "jamfor.py")], cwd=RIGG).returncode
     say(f"Jämförelsen: {RESULTS / 'jamforelse.html'}", log)
     log.close()
