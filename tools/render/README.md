@@ -109,8 +109,8 @@ npx playwright install webkit   # första gången
 node portal.mjs                 # → site/assets/portal-*.webp
 ```
 
-CSS:en och logotypen läses direkt ur `src/portal.cpp` och
-`include/logo_svg.h`. Sidornas markup är däremot en kopia av `head()`,
+CSS:en och logotypen läses ur `web/`, samma filer som firmwaren
+packar in. Sidornas markup är däremot en kopia av `head()`,
 `handleSetup()` och `handleStatus()` med påhittade värden — ändras de sidorna
 får mallarna i skriptet ändras med. Bilderna tas i WebKit som en iPhone och
 utan Antonio och Barlow, eftersom lampan inte skickar några typsnitt: det

@@ -73,7 +73,7 @@ src/telemetry.cpp       driftstatistiken, se nedan
 src/wiring_test.cpp     kopplingstest för listen, egen miljö (esp32dev_wiring)
 src/testrigg.cpp        testriggens #-kommandon över seriekabeln, se TESTA.md
 include/ota_pubkey.h    publik nyckel för OTA-signaturen
-include/logo_svg.h      loggan och ikonen som statussidan serverar
+web/                    portalens CSS, logga och ikon (gzippas in vid bygget, se web/README.md)
 tools/generate-ota-key.sh  skapar nyckelparet
 tools/live.py           följ SHL:s live-ström i terminalen
 tools/statistik.py      matchstatistik i terminalen, live eller ur en inspelning

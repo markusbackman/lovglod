@@ -1,7 +1,7 @@
 // Mobilbilderna av portalen på Kom igång-sidan.
 //
-// CSS:en och logotypen läses direkt ur firmwaren (src/portal.cpp och
-// include/logo_svg.h), så de följer med när portalen ändras. Sidornas markup
+// CSS:en och logotypen läses ur web/, samma filer som firmwaren packar in,
+// så de följer med när portalen ändras. Sidornas markup
 // speglar head(), handleSetup() och handleStatus() — ändras de måste
 // mallarna nedan ändras med.
 //
@@ -22,15 +22,9 @@ import sharp from 'sharp';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (p) => readFileSync(root + p, 'utf8');
 
-const raw = (src, name, tag) => {
-  const m = src.match(new RegExp(`${name}\\[\\] PROGMEM = R"${tag}\\(([\\s\\S]*?)\\)${tag}"`));
-  if (!m) throw new Error(`hittar inte ${name}`);
-  return m[1];
-};
-const css = raw(read('src/portal.cpp'), 'PAGE_CSS', 'CSS');
-const logoSrc = read('include/logo_svg.h');
-const logo = raw(logoSrc, 'LOGO_SVG', 'SVG');
-const icon = raw(logoSrc, 'LOGO_ICON_SVG', 'SVG');
+const css = read('web/style.css');
+const logo = read('web/logo.svg');
+const icon = read('web/icon.svg');
 
 // Ingen webbfont får smita in: lampan skickar inga.
 if (css.includes('@font-face') || css.includes('fonts.g'))
@@ -39,8 +33,8 @@ if (css.includes('@font-face') || css.includes('fonts.g'))
 const head = (title, mode, eyebrow, heading, lead = '') =>
   `<!doctype html><html lang=sv><head><meta charset=utf-8>` +
   `<meta name=viewport content='width=device-width,initial-scale=1'>` +
-  `<meta name=theme-color content='#0C2A1F'><link rel=icon href=/icon.svg><title>${title}</title>` +
-  `<style>${css}</style></head><body><header class=bar><div class=in>` +
+  `<meta name=theme-color content='#0C2A1F'><link rel=icon href=/icon.svg>` +
+  `<link rel=stylesheet href='/style.css?v'><title>${title}</title></head><body><header class=bar><div class=in>` +
   `<img src=/logo.svg alt='LövGlöd'><small>${mode}</small></div></header>` +
   `<section class=hero><div class=in><p class=eye>${eyebrow}</p><h1>${heading}</h1>` +
   (lead ? `<p class=lead>${lead}</p>` : '') + `</div></section><main class=in>`;
@@ -86,6 +80,7 @@ await page.route('http://lampa.local/**', (r) => {
   const p = new URL(r.request().url()).pathname;
   if (p === '/logo.svg') return r.fulfill({ contentType: 'image/svg+xml', body: logo });
   if (p === '/icon.svg') return r.fulfill({ contentType: 'image/svg+xml', body: icon });
+  if (p === '/style.css') return r.fulfill({ contentType: 'text/css', body: css });
   return r.fulfill({ contentType: 'text/html; charset=utf-8', body: p === '/setup' ? setup : status });
 });
 

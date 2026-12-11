@@ -90,11 +90,30 @@ long daysFromCivil(int y, unsigned m, unsigned d) {
     return (long)era * 146097 + (long)doe - 719468;
 }
 
-// "2026-09-19T16:00:00.000Z" → UTC epoch. 0 vid parsfel.
+// Läser ett heltal vid p och sedan avgränsaren sep (0: ingen), och flyttar p
+// förbi båda. strtol i stället för sscanf: sscanf drar in newlibs två
+// scanf-motorer, 19 KiB i firmwaren för tre anrop.
+bool readInt(const char *&p, int &out, char sep) {
+    char *end;
+    const long v = strtol(p, &end, 10);
+    if (end == p) return false;
+    out = (int)v;
+    p   = end;
+    if (sep) {
+        if (*p != sep) return false;
+        ++p;
+    }
+    return true;
+}
+
+// "2026-09-19T16:00:00.000Z" → UTC epoch. 0 vid parsfel. Sekunderna får fattas.
 time_t parseIso8601Utc(const char *s) {
     if (!s) return 0;
     int Y, M, D, h, mi, se = 0;
-    if (sscanf(s, "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &mi, &se) < 5) return 0;
+    if (!readInt(s, Y, '-') || !readInt(s, M, '-') || !readInt(s, D, 'T') ||
+        !readInt(s, h, ':') || !readInt(s, mi, 0))
+        return 0;
+    if (*s == ':') readInt(++s, se, 0);
     return (time_t)(daysFromCivil(Y, M, D) * 86400L + h * 3600L + mi * 60L + se);
 }
 
@@ -294,7 +313,8 @@ void readLiveInfo(JsonVariantConst doc, time_t eventUtc) {
     if (!gt.isNull()) {
         const int period = gt["period"] | 0;
         int m = 0, sec = 0;
-        if (period > 0 && sscanf(gt["periodTime"] | "", "%d:%d", &m, &sec) == 2) {
+        const char *pt = gt["periodTime"] | "";
+        if (period > 0 && readInt(pt, m, ':') && readInt(pt, sec, 0)) {
             const uint16_t el = (uint16_t)(m * 60 + sec);
             if (period > gInfo.period || (period == gInfo.period && el >= gInfo.elapsedS)) {
                 gInfo.period   = (uint8_t)period;

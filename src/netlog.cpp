@@ -53,8 +53,10 @@ bool pump(size_t max) {
 
 void startStream(const String &hello) {
     // "@<start> <offset>"
-    uint32_t id = 0, off = 0;
-    sscanf(hello.c_str() + 1, "%u %u", &id, &off);
+    const char *p = hello.c_str() + 1;
+    char *end;
+    const uint32_t id  = strtoul(p, &end, 10);
+    const uint32_t off = end != p ? strtoul(end, nullptr, 10) : 0;
     // 0: en ny lyssnare, som bara vill ha det som kommer. Samma start: fortsätt
     // där den slutade. Ett annat id: lampan har startat om sedan dess, och
     // klienten ska få hela den nya starten från bannern.

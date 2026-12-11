@@ -7,7 +7,7 @@
 #include "netcheck.h"
 #include "telemetry.h"
 #include "leds.h"
-#include "logo_svg.h"
+#include "web_assets.h"   // web/, gzippat av tools/web_assets.py
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
@@ -47,97 +47,6 @@ bool       gPushPending = false;
 char       gDemoKey    = 0;          // knapp på /ljus som väntar på loop()
 String     gScanCache;
 uint32_t   gScanAt     = 0;
-
-// IF Björklövens formspråk (bjorkloven-design): skogsgrönt som yta och
-// handling, guld bara som accent, rött enbart för LIVE, raka hörn överallt.
-// Antonio och Barlow bäddas inte in — portalen har inget internet och
-// typsnitten väger mer än sidorna — så rubrikerna faller tillbaka på
-// systemets smala sans-serif.
-const char PAGE_CSS[] PROGMEM = R"CSS(
-:root{--g9:#071912;--g8:#0C2A1F;--g7:#124734;--g5:#1C5F45;--gold:#FFD000;
---bg:#F7F7F7;--line:#E8E8E8;--edge:#B5B5B5;--mut:#484848;
---disp:Antonio,"Avenir Next Condensed","Roboto Condensed","Arial Narrow",sans-serif-condensed,Impact,sans-serif;
---body:Barlow,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:#000;font:16px/1.5 var(--body)}
-.in{max-width:560px;margin:0 auto;padding:0 16px}
-.bar{position:sticky;top:0;z-index:2;background:var(--g8);color:#fff}
-.bar .in{display:flex;align-items:center;gap:10px;height:50px}
-.bar img{height:26px;width:auto;display:block}
-.bar small{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:.1em;
- text-transform:uppercase;color:rgba(255,255,255,.7)}
-.hero{background:var(--g7);color:#fff;padding:28px 0 32px}
-.eye{margin:0 0 8px;font-size:13px;font-weight:700;letter-spacing:.12em;
- text-transform:uppercase;color:var(--gold)}
-h1{margin:0;font:700 44px/.95 var(--disp);text-transform:uppercase;overflow-wrap:anywhere}
-h1 .mark{display:block;height:72px;width:auto;margin-left:-3px}
-h1 .mark:not(:first-child){margin-top:10px}
-.lead{margin:12px 0 0;font-size:17px;color:rgba(255,255,255,.88)}
-.lead b{color:#fff}
-main.in{padding-top:24px;padding-bottom:48px}
-h2{display:flex;align-items:center;gap:10px;margin:32px 0 12px;
- font:700 26px/1 var(--disp);text-transform:uppercase}
-h2:before{content:"";flex:none;width:7px;height:26px;background:var(--g7)}
-main>h2:first-child{margin-top:0}
-.card{background:#fff;padding:20px;margin-bottom:16px}
-label{display:block;margin:18px 0 6px;font-size:13px;font-weight:600;
- letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
-form>label:first-child{margin-top:0}
-[hidden]{display:none!important}
-.warn{margin:12px 0 0;padding:16px;background:var(--gold);color:#000;font-size:15px;line-height:1.45}
-.warn b{display:block;margin-bottom:6px;font:700 22px/1 var(--disp);text-transform:uppercase}
-.warn a{color:#000}
-input,select{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--edge);
- border-radius:0;background:#fff;color:#000;font:16px var(--body)}
-input{-webkit-appearance:none;appearance:none}
-label.check{display:flex;gap:12px;align-items:flex-start;margin-top:22px;font-size:15px;
- font-weight:400;letter-spacing:0;text-transform:none;color:#000}
-input[type=checkbox]{flex:none;width:22px;min-height:22px;height:22px;margin:0;padding:0;
- -webkit-appearance:auto;appearance:auto;accent-color:var(--g7)}
-input[type=range]{padding:0;border:0;-webkit-appearance:auto;appearance:auto;accent-color:var(--g7)}
-label output{color:#000}
-input:focus,select:focus{outline:2px solid var(--g7);outline-offset:0;border-color:var(--g7)}
-button{width:100%;min-height:48px;margin-top:22px;padding:12px 20px;border:2px solid var(--g7);
- border-radius:0;background:var(--g7);color:#fff;font:700 15px var(--body);
- letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
-button:hover{filter:brightness(1.25)}
-button:focus-visible,a:focus-visible{outline:2px solid var(--g7);outline-offset:2px}
-button.ghost,a.btn{margin-top:10px;background:#fff;color:var(--g7)}
-a.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;
- padding:12px 20px;border:2px solid var(--g7);font:700 15px var(--body);letter-spacing:.06em;
- text-transform:uppercase;text-decoration:none}
-.card>a.btn:first-child{margin-top:0}
-button.ghost:hover,a.btn:hover{filter:none;background:var(--g7);color:#fff}
-table{width:100%;border-collapse:collapse;font-size:15px}
-td{padding:10px 0;vertical-align:top;overflow-wrap:anywhere}
-tr+tr td{border-top:1px solid var(--line)}
-td:first-child{width:40%;padding-right:12px;font-size:13px;font-weight:600;
- letter-spacing:.03em;text-transform:uppercase;color:var(--mut)}
-.ok{font-weight:700;color:var(--g7)}
-.note{margin:12px 0 0;font-size:14px;color:var(--mut)}
-.card>.note:first-child{margin-top:0}
-.card>p:first-child{margin-top:0}
-.code{margin:4px 0 14px;font:700 34px/1.1 var(--disp);letter-spacing:.06em;color:var(--g7);
- font-variant-numeric:tabular-nums;user-select:all}
-.foot{margin:32px 0 0;text-align:center;font-size:14px;font-style:italic;color:var(--mut)}
-pre{margin:0 0 4px;white-space:pre-wrap;word-break:break-all;font:12px/1.45 ui-monospace,Menlo,monospace;
- background:var(--g9);color:#D8E3DD;padding:12px;max-height:260px;overflow:auto}
-a{color:var(--g7);font-weight:700}
-.back{display:inline-flex;align-items:center;min-height:44px;text-transform:uppercase;
- letter-spacing:.06em;font-size:14px;text-decoration:none}
-details.adv{margin-top:32px}
-details.adv summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;
- min-height:48px;padding:0 16px;border:2px solid var(--g7);background:#fff;color:var(--g7);
- font:700 15px var(--body);letter-spacing:.06em;text-transform:uppercase}
-details.adv summary::-webkit-details-marker{display:none}
-details.adv summary:after{content:"\25BE";margin-left:auto;font-size:18px}
-details.adv[open] summary:after{content:"\25B4"}
-details.adv summary:hover{background:var(--g7);color:#fff}
-details.adv summary:focus-visible{outline:2px solid var(--g7);outline-offset:2px}
-details.adv>.note{margin:12px 0 0}
-details.adv>h2{margin-top:24px}
-)CSS";
 
 String formatNow(const char *fmt) {
     const time_t now = time(nullptr);
@@ -191,11 +100,10 @@ String head(const char *title, const char *eyebrow, const String &heading,
     String h = F("<!doctype html><html lang=sv><head><meta charset=utf-8>"
                  "<meta name=viewport content='width=device-width,initial-scale=1'>"
                  "<meta name=theme-color content='#0C2A1F'>"
-                 "<link rel=icon href=/icon.svg><title>");
+                 "<link rel=icon href=/icon.svg>"
+                 "<link rel=stylesheet href='/style.css?" FW_VERSION "'><title>");
     h += title;
-    h += F("</title><style>");
-    h += FPSTR(PAGE_CSS);
-    h += F("</style></head><body><header class=bar><div class=in>"
+    h += F("</title></head><body><header class=bar><div class=in>"
            "<img src=/logo.svg alt='LövGlöd'><small>");
     h += gApMode ? F("Setup") : F("Admin");
     h += F("</small></div></header><section class=hero><div class=in><p class=eye>");
@@ -242,15 +150,18 @@ String updateStatus() {
     return s;
 }
 
-void handleLogo() {
+// Filerna i web/ ligger gzippade i flashen och skickas så; webbläsaren packar
+// upp. CSS:en hämtas med firmwareversionen i adressen, så att en uppdaterad
+// lampa inte visar sidorna med förra versionens cachade stilmall.
+void sendGz(const char *type, const uint8_t *gz, size_t len) {
     server.sendHeader("Cache-Control", "public, max-age=604800");
-    server.send_P(200, "image/svg+xml", LOGO_SVG);
+    server.sendHeader("Content-Encoding", "gzip");
+    server.send_P(200, type, (PGM_P)gz, len);
 }
 
-void handleIcon() {
-    server.sendHeader("Cache-Control", "public, max-age=604800");
-    server.send_P(200, "image/svg+xml", LOGO_ICON_SVG);
-}
+void handleLogo()  { sendGz("image/svg+xml", LOGO_SVG_GZ, LOGO_SVG_GZ_LEN); }
+void handleIcon()  { sendGz("image/svg+xml", ICON_SVG_GZ, ICON_SVG_GZ_LEN); }
+void handleStyle() { sendGz("text/css", STYLE_CSS_GZ, STYLE_CSS_GZ_LEN); }
 
 // Nätverksscan cachas — en scan tar ~2 s och blockerar webbservern.
 String scanNetworks() {
@@ -1050,6 +961,7 @@ void registerRoutes() {
 
     server.on("/", HTTP_GET, handleRoot);
     server.on("/logo.svg", HTTP_GET, handleLogo);
+    server.on("/style.css", HTTP_GET, handleStyle);
     server.on("/icon.svg", HTTP_GET, handleIcon);
 
     for (const char *probe : {"/hotspot-detect.html",       // iOS/macOS
