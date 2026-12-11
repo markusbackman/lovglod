@@ -65,20 +65,6 @@ def plan() -> list[dict]:
       notes=["119.8 fps, längsta bildruta 3 410 µs, längsta show() 1 180 µs, sena 0"])
     t("test_render.py::test_stromtaket", "render", 1,
       notes=["30 dioder, ljusstyrka 255 → 255 efter strömtaket, ≈ 1 290 mA"])
-    t("test_visual.py::test_alla_dioder_syns", "visual", 16,
-      notes=["30 av 30 dioder syns; svagaste signal 41× bruset"])
-    for col in ("ff0000", "00ff00", "0000ff"):
-        t(f"test_visual.py::test_fargordningen[{col}]", "visual", 2)
-    t("test_visual.py::test_jamnt_ljus_langs_listen", "visual", 2,
-      notes=["början 182, slutet 161, svagaste 149, median 175"])
-    for c in [c for c in CASES if c not in ("boot", "error", "portal", "portal_retry", "intermission")]:
-        t(f"test_visual.py::test_kameran_ser_det_firmwaren_ritar[{c}]", "visual", 4,
-          notes=[f"korrelation firmware–kamera: {random.uniform(.86, .97):.2f}, {random.uniform(.84, .96):.2f}"])
-    for m in ("connecting", "live", "dance", "walkon_line"):
-        t(f"test_visual.py::test_animationen_ror_sig[{m}]", "visual", 6)
-    t("test_visual.py::test_bilden_gar_medan_loopen_star", "visual", 6, notes=["rörelse medan loopen stod: 14.2"])
-    t("test_visual.py::test_malet_blixtrar", "visual", 5, fx={"goals": 1},
-      notes=["88 kamerabilder, ljusets sving 1.74"])
     t("test_stress.py::test_malregn", "stress", 62, fx={"goals": 49, "frame": 5200, "late": 3})
     t("test_stress.py::test_lagesbyten", "stress", 24, notes=["500 lägesbyten på 23.8 s"], fx={"frame": 4100})
     t("test_stress.py::test_trasiga_kommandon", "stress", 5)
@@ -92,8 +78,6 @@ def plan() -> list[dict]:
     t("test_stress.py::test_pushflod", "stress", 21, fx={"web": True})
     t("test_faults.py::test_wifi_borta_en_stund", "fault", 44, fx={"wifi": 20},
       notes=["tillbaka efter 31 s, lägen: connecting → working → standby"])
-    t("test_faults.py::test_live_strommen_bryts", "fault", 0, "skipped",
-      message="ingen live-ström uppe (bara under matchfönstret)")
     t("test_faults.py::test_krasch_panik", "fault", 38, fx={"boot": "panic"}, restart=True,
       notes=["panic: omstart som 'panic' (KRASCH — undantag i koden), onormala 0 → 1"])
     t("test_faults.py::test_krasch_abort", "fault", 37, fx={"boot": "panic"}, restart=True,
@@ -287,7 +271,6 @@ MEASURED = {
     "nat.webb_ms": (86, 12), "nat.webb_debug_ms": (142, 15), "nat.wifi_tillbaka_s": (6.1, .8),
     "flotta.skicka_ms": (1180, 90), "ota.till_omstart_s": (48, 3), "ota.till_kvitterad_s": (63, 1),
     "ota.storlek_kb": (1224.4, 0), "mal.latens_ms": (118, 22), "mal.latens_max_ms": (171, 0),
-    "render.ljus_ms": (96, 12),
 }
 
 # Historien bakåt: (version, dagar sedan, vad som skilde sig från den här körningen).

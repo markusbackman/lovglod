@@ -32,7 +32,7 @@ from pathlib import Path
 from . import matvarden
 
 # Gruppernas ordning och namn i rapporten, efter pytest-markören.
-GROUPS = [("smoke", "Röktest"), ("boot", "Uppstart"), ("render", "Bildrutor"), ("visual", "Kameran"),
+GROUPS = [("smoke", "Röktest"), ("boot", "Uppstart"), ("render", "Bildrutor"),
           ("stress", "Stress"), ("fault", "Fel"), ("power", "Ström"),
           ("replay", "Matcher"), ("ota", "Uppdateringar"), ("soak", "Långkörning")]
 

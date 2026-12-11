@@ -1,11 +1,16 @@
 """Egen uppdateringsserver för OTA-testerna.
 
 Lampan kan peka sin uppdateringskälla mot en egen manifest-URL
-("http://…/firmware.json", se Updater::resolveSourceUrl). Här serverar datorn
+("https://…/firmware.json", se Updater::resolveSourceUrl). Här serverar datorn
 riktiga, CI-signerade releaser från GitHub — samma filer som flottan får — med
 binärens adress omskriven till datorn. Signaturen gäller binären, inte
 adressen, så lampan godtar dem. Lokala byggen går inte: de är inte signerade
 med CI-nyckeln.
+
+Servern talar HTTPS med ett självsignerat certifikat. Lampan öppnar alltid
+uppdateringskällan med TLS, även när adressen börjar på http:// (WiFiClientSecure
+i alla versioner från 1.8.0), och kontrollerar inte certifikatet — det är
+signaturen på binären som skyddar. Med ren HTTP svarar lampan "HTTP -1".
 
 Trasiga varianter för negativa tester:
     bad_sha    fel sha256 i manifestet
@@ -19,15 +24,17 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import shutil
 import socket
+import ssl
 import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .config import RIGG
+from .config import REPO, RIGG
 
 CACHE = RIGG / ".cache" / "releaser"
 
@@ -41,8 +48,29 @@ def lan_ip() -> str:
         s.close()
 
 
+def cert() -> tuple[Path, Path]:
+    """Ett självsignerat certifikat för servern, skapat en gång."""
+    d = RIGG / ".cache"
+    crt, key = d / "ota-cert.pem", d / "ota-key.pem"
+    if not (crt.exists() and key.exists()):
+        d.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+                        "ec_paramgen_curve:prime256v1", "-nodes", "-days", "3650",
+                        "-subj", "/CN=lovglod-testrigg", "-keyout", str(key), "-out", str(crt)],
+                       check=True, capture_output=True)
+    return crt, key
+
+
+def gh_repo() -> str:
+    """Repot releaserna ligger i, ur OTA_DEFAULT_SOURCE i config.h. gh får det
+    uttryckligen: riggen körs inte alltid i en git-utcheckning."""
+    m = re.search(r'#define\s+OTA_DEFAULT_SOURCE\s+"([^"]+)"',
+                  (REPO / "include" / "config.h").read_text(encoding="utf-8"))
+    return m.group(1) if m else "markusbackman/lovglod"
+
+
 def latest_prerelease() -> str:
-    out = subprocess.run(["gh", "release", "list", "--limit", "20", "--json",
+    out = subprocess.run(["gh", "release", "list", "-R", gh_repo(), "--limit", "20", "--json",
                           "tagName,isPrerelease,isDraft"], capture_output=True, text=True, check=True)
     for r in json.loads(out.stdout):
         if r["isPrerelease"] and not r["isDraft"]:
@@ -55,10 +83,10 @@ def fetch(tag: str) -> Path:
     kontrollerar summan mot manifestet."""
     d = CACHE / tag
     if not (d / "firmware.json").exists():
-        tmp = d.with_suffix(".tmp")
+        tmp = d.parent / (d.name + ".tmp")        # with_suffix gör v1.9.0 till v1.9.tmp
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True)
-        subprocess.run(["gh", "release", "download", tag, "-p", "firmware.bin",
+        subprocess.run(["gh", "release", "download", tag, "-R", gh_repo(), "-p", "firmware.bin",
                         "-p", "firmware.json", "-D", str(tmp)], check=True)
         shutil.rmtree(d, ignore_errors=True)
         tmp.rename(d)
@@ -82,6 +110,10 @@ class OtaServer:
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
+            # Utan det väntar varje halvfullt segment på lampans fördröjda
+            # ACK, och nedladdningen kröp fram i 5–9 kB/s.
+            disable_nagle_algorithm = True
+
             def log_message(self, *a):  # tyst
                 pass
 
@@ -103,12 +135,15 @@ class OtaServer:
                     self.send_error(404)
 
         self.httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(*cert())
+        self.httpd.socket = ctx.wrap_socket(self.httpd.socket, server_side=True)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
 
     @property
     def manifest_url(self) -> str:
-        return f"http://{self.host}:{self.port}/firmware.json"
+        return f"https://{self.host}:{self.port}/firmware.json"
 
     def serve(self, release: Path, mode: str = "ok", version: str | None = None) -> None:
         self.release, self.mode, self.version_override = release, mode, version
@@ -116,7 +151,7 @@ class OtaServer:
 
     def manifest(self) -> dict:
         m = json.loads((self.release / "firmware.json").read_text())
-        m["url"] = f"http://{self.host}:{self.port}/firmware.bin"
+        m["url"] = f"https://{self.host}:{self.port}/firmware.bin"
         if self.version_override:
             m["version"] = self.version_override
         if self.mode == "bad_sha":
@@ -134,14 +169,14 @@ class OtaServer:
         h.send_header("Content-Length", str(len(data)))
         h.end_headers()
         limit = len(data) // 2 if self.mode == "truncate" else len(data)
-        step = 4096
+        step = 4096 if self.mode == "slow" else 16384
         try:
             for i in range(0, limit, step):
                 h.wfile.write(data[i:min(i + step, limit)])
                 self.bytes_sent = min(i + step, limit)
                 if self.mode == "slow":
                     time.sleep(step / self.slow_bps)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
             return
         if self.mode == "truncate":
             h.close_connection = True

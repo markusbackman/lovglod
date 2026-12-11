@@ -1,5 +1,5 @@
 """Bildrutorna: samma start ger samma bild, referenserna håller, och takten
-håller. Ingen kamera — det här är vad firmwaren själv säger att den ritar."""
+håller. Det här är vad firmwaren själv säger att den ritar."""
 
 import json
 import time
@@ -49,9 +49,11 @@ def _ref_path(lamp):
 
 
 @pytest.mark.parametrize("case", list(ALL))
-def test_referens(proto, case, request, note):
+def test_referens(proto, case, request, note, sim):
     """Mot referensbildrutorna i referens/. En ändrad animation ska vara ett
     beslut: kör med --uppdatera-referens och checka in den nya filen."""
+    if sim:
+        pytest.skip("låtsaslampan ritar inte lampans riktiga effekter")
     mode, mood = ALL[case]
     got = render(proto, mode, mood)
     path = _ref_path(proto)

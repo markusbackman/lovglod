@@ -1,13 +1,16 @@
 # Testriggen
 
 Det här prövar en firmware på en riktig lampa på bänken innan den går ut i
-flottan. Riggen kopplas in med USB-kabel. Kamera och smart plugg kan läggas
-till, och utan dem hoppas de testerna över.
+flottan. Riggen kopplas in med USB-kabel eller över nätet. En smart plugg kan
+läggas till, och utan den hoppas strömtesterna över.
+
+Riggen har ingen kamera. En webbkamera får aldrig rätt bildtakt eller rätt
+färger på en LED-list, så den mätte sig själv mer än lampan. Vad lampan ritar
+provas i stället med bildrutorna firmwaren själv rapporterar (`render`).
 
 ```
   Mac ──USB (data, ingen 5 V)──▶ ESP32 i lampan ◀── 5 V nätdel ◀── smart plugg
    │                                   │                               ▲
-   ├── webbkamera ──── tittar på ──────┘                               │
    └── HTTP: /push, /settings, OTA-server ◀── WiFi ──┘   HTTP av/på ───┘
 ```
 
@@ -17,6 +20,7 @@ till, och utan dem hoppas de testerna över.
 - [Testerna](#testerna)
 - [Långkörningen (soak)](#långkörningen-soak)
 - [Riggdatorn](#riggdatorn)
+- [Utan kabel: testriggen över nätet](#utan-kabel-testriggen-över-nätet)
 - [Protokollet över seriekabeln](#protokollet-över-seriekabeln)
 - [Det testriggen inte kan se](#det-testriggen-inte-kan-se)
 
@@ -28,7 +32,6 @@ till, och utan dem hoppas de testerna över.
 | USB-kabel | allt | Kortets auto-reset fungerar inte. Riggen rör inte DTR/RTS. |
 | **USB-adapter som bryter VBUS** | strömtesterna | Se nedan. |
 | Smart plugg | `power`, OTA-avbrottet | Shelly Plus Plug S rekommenderas: HTTP utan moln, och den mäter effekten. Tasmota, Kasa/Tapo och Home Assistant fungerar också. |
-| Webbkamera | `visual` | Ett stativ, och samma ljus genom hela körningen. En kamera med manuell exponering (Camo på en telefon fungerar) ger stabilare mätningar än FaceTime-kameran. |
 | `gh`, inloggad | `ota` | Hämtar de CI-signerade releaserna. |
 
 **USB och strömmen.** Om ESP32:an också får ström från datorns USB-port
@@ -43,7 +46,7 @@ den förklaringen.
 
 ```bash
 cd tools/testrigg
-cp rigg.example.toml rigg.toml       # fyll i kamera, plugg och OTA-kandidat
+cp rigg.example.toml rigg.toml       # fyll i plugg och OTA-kandidat
 uv sync                              # pyserial, numpy, opencv, pytest
 ```
 
@@ -62,7 +65,7 @@ uv run pytest --sim -m "smoke or render or stress"
 
 Varje körning sparas under versionen den provade,
 `tools/testrigg/resultat/<firmware>/<tid>/`: `rapport.html`, `session.json`
-(samma data), `serie.log` (allt lampan skrev, med tid) och kamerabilderna.
+(samma data), `serie.log` (allt lampan skrev, med tid).
 Mätvärdena hamnar dessutom i `resultat/historik.jsonl`, en rad per körning —
 se *Mätvärden och jämförelse* nedan. Historiken checkas in (bara mätvärden,
 inga loggar, inget nätnamn); körningarna själva stannar på riggens dator.
@@ -118,7 +121,7 @@ toleranser står i `tools/testrigg/rigg/matvarden.py`:
 | Uppstart | första ljuset, WiFi anslutet, ute ur uppstarten, klockan synkad, schemat hämtat, första OTA-kollen, första rapporten till flottan |
 | Ström | ström på → första loggraden / online / webben svarar, effekt i standby och på full vit |
 | Minne | heap i vila och efter uppstart, lägsta heap och block, fragmentering, stackmarginaler, lediga NVS-poster, NVS-skrivningar per timme |
-| Rendering | bildtakt (median och sämsta procenten), sena bildrutor, p99 för bildrutan och `show()`, CPU-last på kärna 1, kommando → kameran ser ljuset |
+| Rendering | bildtakt (median och sämsta procenten), sena bildrutor, p99 för bildrutan och `show()`, CPU-last på kärna 1 |
 | Mål | ställning in (`/push`) → mål tänt, median och längsta |
 | Nät | schemahämtningens tid, misslyckade SHL-anrop, SSE-återanslutningar, webbens svarstid, tid tillbaka efter WiFi-avbrott, WiFi-avbrott utanför felinjektionen, CPU-last på kärna 0 |
 | Flottan | hur lång tid rapporten till telemetri-Workern tar, misslyckade rapporter |
@@ -142,9 +145,6 @@ Några av dem kräver en förklaring:
   `#evt goal`. Tv-fördröjningen räknas bort. Det är målets väg genom
   firmwaren, inte genom SHL — SSE-strömmens egen fördröjning syns bara i
   telemetrin.
-- **Kommando → kameran ser ljuset** (`test_ljuset_kommer_fram`) har
-  kamerans egen fördröjning inräknad, oftast 50–150 ms. Den jämför versioner
-  på samma rigg, inte riggar med varandra.
 - **NVS-skrivningar per timme** räknas bara i vanlig drift (inte under fel-,
   ström-, uppstarts- eller OTA-testerna) och först efter tio minuter. Flashen
   tål ett begränsat antal raderingar per sektor; en version som sparar vid
@@ -184,7 +184,7 @@ riktiga. Exemplet med påhittad historik ligger i
 
 | När | Kommando | Tid | Vad det visar |
 |---|---|---|---|
-| Varje rc | `uv run pytest -m "smoke or boot or render or visual"` | ~12 min | Lampan startar, ritar alla lägen, bildrutorna stämmer med referenserna och kameran ser rätt färger. Uppstartstiderna mäts. |
+| Varje rc | `uv run pytest -m "smoke or boot or render"` | ~12 min | Lampan startar, ritar alla lägen, och bildrutorna stämmer med referenserna. Uppstartstiderna mäts. |
 | Före rc → stabil | `uv run pytest -m "not slow"` och sedan `uv run pytest -m "slow or ota or replay"` | 1–2 h | Stress, felinjektion, strömavbrott, alla inspelade matcher och OTA från 1.8.0. |
 | Före stabil | `uv run python soak.py --timmar 72 --plugg-var 6 --match-var 8 --webb-var 1` | 3 dygn | Heap, stack och omstarter över tid. |
 | Efter rc-taggen | Betalamporna, telemetrin | dagar | Det bänken inte har: andra nätverk, andra nätdelar, andra hem. |
@@ -217,29 +217,14 @@ smarta pluggen mäts i `test_kallstart` under `power`.
   ska ge samma bild. Faller den läser en effekt tiden eller slumpen förbi
   listens klocka.
 - **`test_referens`**: bildrutornas CRC vid steg 1, 60, 240 och 960 jämförs
-  mot `referens/<list>-<antal>.json`. Det fångar en animation som ändrats
+  mot `referens/<list>-<antal>.json`. Referensen för riggens lampa
+  (`WS2812B-30.json`) spelades in från 1.9.0. Det fångar en animation som ändrats
   utan att någon menade det. När ändringen är avsiktlig:
   `uv run pytest -m render --uppdatera-referens` och checka in filen i
   samma commit som ändringen.
 - **`test_takten_haller`**: tyngsta matchljuset i 10 s, minst 110 fps.
 - **`test_stromtaket`**: full vit, FastLEDs egen strömmodell under
   `LED_MAX_MILLIAMPS`.
-
-### `visual` — vad kameran ser
-`test_visual.py`. Först görs en karta: en diod i taget tänds och kameran
-letar upp den. Kartan sparas som `kamera_karta.png`.
-
-- **Alla dioder syns.** En död diod, eller en lödning som släppt mitt på
-  listen.
-- **Färgordningen.** Rött, grönt och blått. GRB förväxlat med RGB syns som
-  fel kanal.
-- **Jämnt ljus längs listen.** Ett spänningsfall syns som att slutet
-  mörknar.
-- **Kameran ser det firmwaren ritar.** Med en fryst bildruta jämförs `#frame`
-  med kamerabilden, diod för diod (korrelation > 0,7). Det är kedjan från
-  buffert till ljus som provas.
-- **Animationen rör sig**, även medan `loop()` står still (`#stall`).
-- **Målet blixtrar.**
 
 ### `stress`
 `test_stress.py`: 40 mål på fyra sekunder och en överfull målkö, 500
@@ -256,7 +241,6 @@ starta om. Heapen ska komma tillbaka efteråt.
   portalen.
 - WiFi borta längre än tidsgränsen (`slow`). Lampan ska visa röd portalpuls
   och sedan lyckas med ett nytt försök.
-- Live-strömmen bryts (bara under matchfönstret).
 - Panik, abort, och vakthunden som tar en rendertask som står still på
   låset — samma väg som ett `show()` som hänger. Efter varje omstart ska
   lampan veta varför (`reset`), räkna den som onormal och komma online igen.
@@ -386,6 +370,36 @@ Att tänka på med Omarchy:
 `python vakt.py --prova` visar vad nästa varv skulle göra;
 `python vakt.py --tagg v1.9.0-rc9` provar en viss release igen.
 
+## Utan kabel: testriggen över nätet
+
+Riggen kan styra lampan helt över nätet, utan USB-kabel. Samma `#`-protokoll
+och samma logg som på seriekabeln går då över TCP-port 2323
+(`src/netlog.cpp`), och releaser installeras med OTA direkt från GitHub.
+
+1. Slå på kanalen: lampans sida → **Felsökning** → *Slå på testriggen över
+   nätet*, eller `curl -X POST -d on=1 http://lovglod.local/testrigg`. Den är av
+   som standard och minns valet över omstarter och uppdateringar. Stäng av den
+   när lampan inte sitter i en rigg: den kan slå på testläget och krascha
+   lampan med flit.
+2. I `rigg.toml`: `port = "tcp://lovglod.local:2323"`.
+
+Så skiljer det sig från kabeln:
+
+- **Installationen** pekar lampans uppdateringskälla på releasens
+  `firmware.json` på GitHub och trycker på knappen. Lampan hämtar, kollar
+  signaturen och installerar själv, så riggen behöver inte kunna nås från
+  lampan. `--usb` och lokala byggen går inte; `--github` tvingar samma väg med
+  kabel.
+- **Loggen** finns i en ringbuffert på 12 kB i lampan. Riggen säger var den
+  slutade när den ansluter igen och får resten, och efter en omstart får den
+  hela starten från bannern. Det som skrevs innan lampan hade WiFi kommer därför
+  fram, men först när den anslutit.
+- **Krascher** syns på omstartsorsaken (`[boot] föregående omstart: KRASCH …`),
+  inte på panikutskriften, som bara går till kabeln. Backtracen kräver kabeln.
+- **Kanalen finns från 1.9.1** (den första rc:n med den). En äldre firmware går
+  inte att nå över nätet, och en installation av en äldre release slutar med
+  att riggen inte hittar lampan igen.
+
 ## Protokollet över seriekabeln
 
 Rader som börjar med `#` hör till testriggen (`src/testrigg.cpp`). De
@@ -409,7 +423,6 @@ vanliga entangentskommandona (`i`, `n`, `d` …) fungerar som förut.
 | `fill <rrggbb> [lj]`, `px <i> <rrggbb> [lj]`, `pixels <hex> [lj]`, `pattern off` | Testmönster som ersätter effekterna. |
 | `bright <n>` | Ljusstyrka tills vidare, sparas inte. |
 | `wifi drop <s>` | Routern borta i `s` sekunder. |
-| `sse drop` | Bryter live-strömmen. |
 | `hog <kB>` | Håller undan heap. `hog 0` lämnar tillbaka den. |
 | `stall <ms>` | Låter `loop()` stå still, högst 20 s. |
 | `crash panic` / `abort` / `render` / `restart` | Kraschar med flit. `render` låter vakthunden ta rendertasken. |
@@ -431,6 +444,7 @@ bara av riggen.
   med pluggen även på den nätdel som säljs med lampan.
 - **Värme.** En lampa som står i ett fönster i juli. Soaken på bänken
   prövar inte temperatur.
-- **Färgen som människor ser den.** Kameran mäter mönster och
-  kanalordning, inte om gulen är rätt gul. Det får ett öga avgöra mot
+- **Färgen och ljuset som människor ser dem.** Riggen vet vad firmwaren
+  skickar till listen, inte vad listen visar: en död diod, fel kanalordning
+  eller om gulen är rätt gul. Det får ett öga avgöra mot
   `docs/GLODEN.md`.

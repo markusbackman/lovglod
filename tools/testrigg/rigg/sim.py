@@ -3,8 +3,8 @@ hårdvara: uv run pytest --sim.
 
 Den talar #-protokollet tillräckligt för att röktesterna, rendertesterna och
 stresstesterna ska gå igenom på en frisk "lampa". Den bevisar ingenting om
-firmwaren — bara att riggen läser, väntar och dömer som den ska. Ingen webb,
-ingen kamera, ingen plugg.
+firmwaren — bara att riggen läser, väntar och dömer som den ska. Ingen webb
+och ingen plugg.
 """
 
 from __future__ import annotations
@@ -265,7 +265,7 @@ class SimLamp:
         if cmd == "pattern":
             self.pattern = None
             return self._ok("pattern")
-        if cmd in ("bright", "mood", "dance", "sse"):
+        if cmd in ("bright", "mood", "dance"):
             return self._ok(cmd)
         if cmd == "wifi":
             self.wifi_until = time.time() + float(a[1])

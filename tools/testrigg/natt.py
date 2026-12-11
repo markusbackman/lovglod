@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from rigg import config, ota  # noqa: E402
 from rigg.config import REPO  # noqa: E402
-from rigg.lampa import Lamp, LampError, find_port  # noqa: E402
+from rigg.lampa import Lamp, LampError, find_port, is_net  # noqa: E402
 from rigg.webb import Web  # noqa: E402
 
 RIGG = Path(__file__).resolve().parent
@@ -114,12 +114,24 @@ def wait_alive_any(lp: Lamp, timeout: float) -> dict:
     raise LampError(f"lampan svarade inte inom {timeout:.0f} s ({last})")
 
 
-def install(lp: Lamp, web: Web, server: ota.OtaServer, release: Path, tag: str, log) -> None:
-    """Serverar releasen och trycker på knappen. Kastar om versionen inte
-    kommer upp eller inte kvitteras."""
+def github_manifest(tag: str) -> str:
+    """Releasens firmware.json på GitHub. Lampan hämtar den och firmwaren själv,
+    så riggen behöver inte kunna nås från lampan (IoT-nätet släpper inte det)."""
+    repo = default_source()
+    return f"https://github.com/{repo}/releases/download/{tag}/firmware.json"
+
+
+def install(lp: Lamp, web: Web, server: ota.OtaServer | None, release: Path, tag: str, log) -> None:
+    """Pekar lampan på releasen och trycker på knappen: riggens egen OTA-server,
+    eller utan server releasen på GitHub. Kastar om versionen inte kommer upp
+    eller inte kvitteras."""
     want = tag.lstrip("v")
-    server.serve(release)
-    web.settings(otasrc=server.manifest_url, otabeta="0")
+    if server:
+        server.serve(release)
+        source = server.manifest_url
+    else:
+        source = github_manifest(tag)
+    web.settings(otasrc=source, otabeta="0")
     time.sleep(1)
     t0 = time.time()
     web.update_now()
@@ -183,6 +195,9 @@ def main() -> int:
     ap.add_argument("--usb", action="store_true",
                     help="installera med esptool över USB i stället för OTA: behåller NVS, "
                          "men provar inte OTA-vägen. Ingen OTA-server, inget nätverk till datorn.")
+    ap.add_argument("--github", action="store_true",
+                    help="installera med OTA från releasen på GitHub i stället för riggens egen "
+                         "server. Standard när porten är tcp://, där riggen inte kan nås från lampan.")
     ap.add_argument("--prova", action="store_true",
                     help="hämta releaserna, hitta lampan och visa planen — byt inget")
     ap.add_argument("--tester", type=Path, default=None,
@@ -201,6 +216,12 @@ def main() -> int:
 
     cfg = config.load(Path(args.rigg) if args.rigg else None)
     port = args.port or find_port(cfg.port)
+    if is_net(port):
+        # Över nätet finns ingen kabel för esptool, och lampan når inte riggen:
+        # releasen hämtas från GitHub. Samma signerade fil som --usb skriver.
+        if args.usb:
+            print("Porten är tcp:// — installerar från GitHub i stället för över USB.")
+        args.usb, args.github = False, True
     out = RESULTS / f"natt-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True)
     log = open(out / "natt.log", "a", encoding="utf-8")
@@ -217,7 +238,7 @@ def main() -> int:
             # -DFW_VERSION='"VERSION"' så att lampan säger samma sak. Bara --usb.
             ver, path = arg.split("=", 1)
             if not args.usb:
-                say(f"{arg}: lokala byggen går bara med --usb", log)
+                say(f"{arg}: lokala byggen går bara med --usb, inte över nätet", log)
                 return 2
             d = RIGG / ".cache" / "lokal" / ver
             d.mkdir(parents=True, exist_ok=True)
@@ -258,6 +279,8 @@ def main() -> int:
             say(f"  uppdateringskällan pekar på {DEAD_SOURCE} under natten", log)
         except Exception as e:  # noqa: BLE001
             say(f"  kunde inte stänga av uppdateringarna: {e}", log)
+    elif args.github:
+        say("Installerar med OTA från GitHub-releaserna", log)
     else:
         server = ota.OtaServer(cfg.ota_port)
         say(f"OTA-servern på {server.manifest_url}", log)
@@ -280,13 +303,14 @@ def main() -> int:
                     row["install"] = "ok (USB)"
                 else:
                     install(lp, web, server, releases[tag], tag, log)
-                    row["install"] = "ok"
+                    row["install"] = "ok (GitHub)" if args.github else "ok"
             except Exception as e:  # noqa: BLE001
                 row["install"] = f"MISSLYCKADES: {e}"
                 say(f"  installationen misslyckades: {e} — nästa version", log)
                 continue
 
-            # pytest öppnar serieporten själv; två läsare på samma port delar bytena.
+            # pytest öppnar porten själv; två läsare på samma port delar bytena
+            # (och lampans TCP-kanal tar bara en klient).
             lp.close()
             before = {p for p in (RESULTS / tag.lstrip("v")).glob("*")} \
                 if (RESULTS / tag.lstrip("v")).exists() else set()
@@ -340,7 +364,7 @@ def main() -> int:
     rc = subprocess.run([sys.executable, str(RIGG / "jamfor.py")], cwd=RIGG).returncode
     say(f"Jämförelsen: {RESULTS / 'jamforelse.html'}", log)
     log.close()
-    return 0 if all(r["install"] in ("ok", "ok (USB)", "kördes redan") for r in results) and rc in (0, 1) else 1
+    return 0 if all(r["install"] in ("ok", "ok (USB)", "ok (GitHub)", "kördes redan") for r in results) and rc in (0, 1) else 1
 
 
 if __name__ == "__main__":

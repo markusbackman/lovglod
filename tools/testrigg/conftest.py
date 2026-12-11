@@ -132,28 +132,6 @@ def plug(request, cfg, sim):
     p.on()                                  # lämna aldrig lampan strömlös
 
 
-@pytest.fixture(scope="session")
-def camera(cfg, out_dir, sim):
-    if sim:
-        pytest.skip("låtsaslampan syns inte i någon kamera")
-    if not cfg.kamera:
-        pytest.skip("ingen kamera i rigg.toml")
-    from rigg.kamera import Camera
-    cam = Camera(cfg.kamera, cfg.kamera_bredd, cfg.kamera_hojd, cfg.kamera_insvangning, out_dir)
-    yield cam
-    cam.close()
-
-
-@pytest.fixture(scope="session")
-def mapped_camera(camera, proto):
-    """Kameran med en mätyta per diod. Kalibreras en gång per körning."""
-    n = proto.frame()["n"]
-    camera.calibrate(lambda i: proto.cmd(f"px {i} ffffff 40"), n,
-                     lambda: proto.cmd("fill 000000 0"))
-    proto.cmd("pattern off")
-    return camera
-
-
 # ── Varje test ──────────────────────────────────────────────────────────────
 @pytest.fixture(autouse=True)
 def clean_lamp(request, lamp):
@@ -192,15 +170,6 @@ def metric(request):
 def note(request):
     """note("text") hamnar under testet i rapporten."""
     return request.node._rigg_notes.append
-
-
-@pytest.fixture
-def shot(request, camera):
-    """shot("namn", bild) sparar bilden under testets namn, så att rapporten
-    visar den bredvid testet."""
-    def save(name: str, img):
-        return camera.save(f"{request.node.name}-{name}", img)
-    return save
 
 
 @pytest.fixture

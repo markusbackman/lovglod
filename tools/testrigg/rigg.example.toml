@@ -1,22 +1,15 @@
 # Testriggens inställningar. Kopiera till rigg.toml (som inte checkas in) och
-# fyll i det som gäller din bänk. Allt som saknas här hoppas över: utan kamera
-# körs inga kameratester, utan plugg inga strömtester.
+# fyll i det som gäller din bänk. Allt som saknas här hoppas över: utan plugg
+# körs inga strömtester.
 
 [lampa]
 # Serieporten. "auto" tar första /dev/cu.usbserial-*, cu.SLAB_USBtoUART eller
-# cu.wchusbserial*.
+# cu.wchusbserial*. Utan kabel: "tcp://lovglod.local:2323" (testriggen över
+# nätet, slås på under Felsökning på lampans sida). Då installeras releaser med
+# OTA från GitHub.
 port = "auto"
 # Lampans IP. Tomt = läses ur #status (eller ur "i" på en äldre firmware).
 ip = ""
-
-[kamera]
-# Namnet som macOS visar (ffmpeg -f avfoundation -list_devices true -i ""),
-# eller ett index. Tomt = ingen kamera.
-enhet = ""
-bredd = 1280
-hojd = 720
-# Bildrutor att slänga efter varje mönsterbyte, medan exponeringen sätter sig.
-insvangning = 8
 
 [plugg]
 # shelly2 (Plus/Pro, Gen2+), shelly1 (Gen1), tasmota, kasa, homeassistant,

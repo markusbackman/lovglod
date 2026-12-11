@@ -19,7 +19,9 @@ def test_wifi_borta_en_stund(proto, cfg, note, metric):
     s0 = proto.status()
     t0 = time.time()
     proto.cmd("wifi drop 20")
-    proto.wait_event("mode", 15, since=t0, mode="connecting")
+    # Över nätet kommer händelsen först när WiFi är tillbaka.
+    proto.wait_event("mode", 15 + (20 + cfg.grans("uppkoppling_max_s", 60) if proto.over_net else 0),
+                     since=t0, mode="connecting")
     s = proto.wait_online(20 + cfg.grans("uppkoppling_max_s", 60))
     metric("nat.wifi_tillbaka_s", max(0.0, time.time() - t0 - 20))
     modes = [e.data["mode"] for e in proto.events_since(t0) if e.kind == "mode"]
@@ -36,17 +38,10 @@ def test_wifi_borta_lange(proto, note):
     retry_s = firmware_define("PORTAL_RETRY_MS", 300000) / 1000
     t0 = time.time()
     proto.cmd(f"wifi drop {int(timeout_s + 30)}")
-    proto.wait_event("mode", timeout_s + 20, since=t0, mode="portal_retry")
+    proto.wait_event("mode", timeout_s + 20 + (retry_s + 120 if proto.over_net else 0),
+                     since=t0, mode="portal_retry")
     proto.wait_online(timeout_s + retry_s + 120)
     note(f"tillbaka efter {time.time() - t0:.0f} s")
-
-
-def test_live_strommen_bryts(proto):
-    s = proto.status()
-    if not s["sse"]:
-        pytest.skip("ingen live-ström uppe (bara under matchfönstret)")
-    proto.cmd("sse drop")
-    proto.wait(lambda: proto.status()["sse"], 60, "att live-strömmen kopplar upp igen")
 
 
 def _crash_and_recover(lamp, how, expect_reset, cfg, note):

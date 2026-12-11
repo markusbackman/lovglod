@@ -91,8 +91,6 @@ DEFS: dict[str, Def] = {
     "render.cpu1":           Def("CPU-last, kärna 1", "%", LOWER, 3, 0.10, G_RENDER,
                                  "loop() och rendertasken, median"),
     "render.cpu1_p95":       Def("CPU-last, kärna 1, p95", "%", LOWER, 4, 0.10, G_RENDER),
-    "render.ljus_ms":        Def("Kommando → kameran ser ljuset", "ms", LOWER, 40, 0.25, G_RENDER,
-                                 "hela kedjan, kamerans egen fördröjning inräknad"),
     # Målet: från att ställningen kommer in till att lampan tänder.
     "mal.latens_ms":         Def("Ställning in → mål tänt", "ms", LOWER, 50, 0.25, G_GOAL,
                                  "/push med målet till #evt goal, median; tv-fördröjningen borträknad"),

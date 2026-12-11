@@ -15,10 +15,6 @@ REPO = RIGG.parent.parent
 class Config:
     port: str = "auto"
     ip: str = ""
-    kamera: str = ""
-    kamera_bredd: int = 1280
-    kamera_hojd: int = 720
-    kamera_insvangning: int = 8
     plugg_typ: str = "ingen"
     plugg_adress: str = ""
     plugg_entitet: str = ""
@@ -36,14 +32,10 @@ def load(path: Path | None = None) -> Config:
     if not path.exists():
         path = RIGG / "rigg.example.toml"
     d = tomllib.loads(path.read_text(encoding="utf-8"))
-    la, ka, pl, ota = (d.get(k, {}) for k in ("lampa", "kamera", "plugg", "ota"))
+    la, pl, ota = (d.get(k, {}) for k in ("lampa", "plugg", "ota"))
     return Config(
         port=la.get("port", "auto"),
         ip=la.get("ip", ""),
-        kamera=str(ka.get("enhet", "")),
-        kamera_bredd=ka.get("bredd", 1280),
-        kamera_hojd=ka.get("hojd", 720),
-        kamera_insvangning=ka.get("insvangning", 8),
         plugg_typ=pl.get("typ", "ingen"),
         plugg_adress=pl.get("adress", ""),
         plugg_entitet=pl.get("entitet", ""),

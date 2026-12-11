@@ -59,7 +59,9 @@ def test_seriell_flod(proto, healthy):
     time.sleep(8)
     answered = sum(1 for ln in proto.lines_since(m0) if ln.text.startswith("#ok status"))
     assert answered >= 20, f"bara {answered} svar"
-    assert proto.cmd("ping")
+    # Över nätet tappas inget: TCP håller kvar resten av floden, så pingen
+    # står i kö bakom den.
+    assert proto.cmd("ping", timeout=40 if proto.over_net else 4)
     assert not healthy()
 
 
@@ -81,11 +83,19 @@ def test_ont_om_minne(proto, cfg, note):
     """Heapen nästan slut medan nätverkstestet och webbservern arbetar."""
     s0 = proto.status()
     kb = max(0, (s0["heap"] - 30000) // 1024)
-    h = proto.cmd(f"hog {kb}")
-    note(f"höll undan {h['kb']} kB, {h['heap']} B kvar")
-    proto.key("n")                           # nätverkstestet: DNS och TCP
-    time.sleep(10)
-    proto.cmd("hog 0")
+    if proto.over_net:
+        # Med heapen nästan slut tystnar WiFi och svaret når inte fram. Lampan
+        # släpper minnet själv efter 12 s, sedan kommer kanalen tillbaka.
+        proto.write(f"#hog {kb} 12000\n")
+        proto.write("n")                     # nätverkstestet: DNS och TCP
+        time.sleep(14)
+        note(f"höll undan upp till {kb} kB i 12 s (över nätet)")
+    else:
+        h = proto.cmd(f"hog {kb} 30000")
+        note(f"höll undan {h['kb']} kB, {h['heap']} B kvar")
+        proto.key("n")                       # nätverkstestet: DNS och TCP
+        time.sleep(10)
+    proto.cmd("hog 0", timeout=30 if proto.over_net else 4)
     time.sleep(2)
     s1 = proto.status()
     assert s1["boots"] == s0["boots"], f"lampan startade om ({s1['reset']})"

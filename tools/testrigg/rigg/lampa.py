@@ -12,6 +12,7 @@ import glob
 import json
 import queue
 import re
+import socket
 import threading
 import time
 from dataclasses import dataclass, field
@@ -24,7 +25,9 @@ BOOT_RE = re.compile(r"== LövGlöd v(\S+) ==")
 # Det ESP-IDF skriver när något går riktigt fel. Fångas oavsett testläge.
 CRASH_RE = re.compile(
     r"Guru Meditation|Backtrace:|abort\(\) was called|Brownout detector|"
-    r"Task watchdog got triggered|CORRUPT HEAP|Stack canary|assert failed"
+    r"Task watchdog got triggered|CORRUPT HEAP|Stack canary|assert failed|"
+    # Över nätet syns inte panikutskriften, bara orsaken när lampan startat igen.
+    r"föregående omstart: (KRASCH|WATCHDOG|BROWNOUT)"
 )
 
 
@@ -67,6 +70,86 @@ class Crash:
     text: str
 
 
+class NetPort:
+    """Lampans TCP-kanal (src/netlog.cpp) med samma lilla yta som serial.Serial.
+
+    Adressen skrivs tcp://värd[:port]. Vid varje anslutning berättar riggen var
+    den slutade ("@<start> <offset>"), och lampan fortsätter därifrån — eller
+    från buffertens början om den startat om, så att bannern och uppstarten
+    kommer fram precis som på kabeln."""
+
+    DEFAULT_PORT = 2323
+
+    def __init__(self, url: str) -> None:
+        hostport = url[len("tcp://"):].rstrip("/")
+        host, _, port = hostport.partition(":")
+        self.host, self.tcp_port = host, int(port or self.DEFAULT_PORT)
+        self._sock: socket.socket | None = None
+        self._boot_id = 0
+        self._offset = 0
+        self._head = b""
+        self._ready = False
+
+    @property
+    def is_open(self) -> bool:
+        return self._sock is not None
+
+    def open(self) -> None:
+        s = socket.create_connection((self.host, self.tcp_port), timeout=5)
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        # En lampa som startat om svarar inte på den gamla anslutningen; utan
+        # keepalive skulle riggen vänta på den för evigt.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for name, val in (("TCP_KEEPIDLE", 4), ("TCP_KEEPALIVE", 4),
+                          ("TCP_KEEPINTVL", 2), ("TCP_KEEPCNT", 3)):
+            if hasattr(socket, name):
+                s.setsockopt(socket.IPPROTO_TCP, getattr(socket, name), val)
+        s.settimeout(0.1)
+        s.sendall(f"@{self._boot_id} {self._offset}\n".encode())
+        self._sock, self._head, self._ready = s, b"", False
+
+    def close(self) -> None:
+        if self._sock:
+            try:
+                self._sock.close()
+            finally:
+                self._sock = None
+
+    def read(self, n: int) -> bytes:
+        if self._sock is None:
+            raise OSError("inte ansluten")
+        try:
+            chunk = self._sock.recv(n)
+        except socket.timeout:
+            return b""
+        if not chunk:
+            raise OSError("lampan stängde anslutningen")
+        if not self._ready:
+            # Första raden är lampans "@<start> <offset>".
+            self._head += chunk
+            if b"\n" not in self._head:
+                return b""
+            line, chunk = self._head.split(b"\n", 1)
+            boot, _, off = line.decode("ascii", "replace").lstrip("@").partition(" ")
+            self._boot_id, self._offset = int(boot), int(off)
+            self._ready = True
+        self._offset += len(chunk)
+        return chunk
+
+    def write(self, data: bytes) -> int:
+        if self._sock is None:
+            raise OSError("inte ansluten")
+        self._sock.sendall(data)
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+
+def is_net(port: str) -> bool:
+    return port.startswith("tcp://")
+
+
 def find_port(spec: str = "auto") -> str:
     if spec and spec != "auto":
         return spec
@@ -97,12 +180,23 @@ class Lamp:
         self.crashes: list[Crash] = []
         self.want_test = False                  # slå på testläget igen efter varje start
         self.port_lost = 0
+        self._connected = threading.Event()
         self._open()
+        self._connected.set()
         self._thread = threading.Thread(target=self._reader, name="lampa-serie", daemon=True)
         self._thread.start()
 
     # ── Porten ──────────────────────────────────────────────────────────────
     def _open(self) -> None:
+        if is_net(self.port):
+            if self._ser is None or not isinstance(self._ser, NetPort):
+                self._ser = NetPort(self.port)
+            try:
+                self._ser.open()
+            except OSError:
+                # Behåll objektet (start-id och offset) till nästa försök.
+                raise
+            return
         s = serial.Serial()
         s.port = self.port
         s.baudrate = self.baud
@@ -132,16 +226,19 @@ class Lamp:
                 if self._ser is None or not self._ser.is_open:
                     self._open()
                     self._note("[rigg] porten tillbaka")
+                    self._connected.set()
                 chunk = self._ser.read(4096)
             except (serial.SerialException, OSError):
-                if self._ser is not None:
+                if self._ser is not None and self._ser.is_open:
                     self.port_lost += 1
                     self._note("[rigg] porten försvann")
                     try:
                         self._ser.close()
                     except Exception:  # noqa: BLE001
                         pass
+                if not isinstance(self._ser, NetPort):
                     self._ser = None
+                self._connected.clear()
                 time.sleep(0.5)
                 continue
             if not chunk:
@@ -195,16 +292,27 @@ class Lamp:
         except LampError:
             pass
 
+    @property
+    def over_net(self) -> bool:
+        """Över lampans TCP-kanal: det som händer medan WiFi är borta kommer
+        fram först när lampan är tillbaka på nätet."""
+        return is_net(self.port)
+
     # ── Skriva ──────────────────────────────────────────────────────────────
     def write(self, data: str) -> None:
         with self._wlock:
-            deadline = time.time() + 15
-            while self._ser is None:
+            deadline = time.time() + (60 if is_net(self.port) else 15)
+            while True:
+                if self._ser is not None and self._ser.is_open and self._connected.is_set():
+                    try:
+                        self._ser.write(data.encode("utf-8"))
+                        self._ser.flush()
+                        return
+                    except OSError:
+                        pass                        # läsartråden ansluter igen
                 if time.time() > deadline:
-                    raise LampError("serieporten är borta")
+                    raise LampError("porten är borta")
                 time.sleep(0.2)
-            self._ser.write(data.encode("utf-8"))
-            self._ser.flush()
 
     def key(self, c: str) -> None:
         """En av de vanliga entangentskommandona (i, n, d, g, x ...)."""
