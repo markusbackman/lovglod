@@ -159,3 +159,22 @@ def test_vilolage_effekt(proto, plug, note, metric):
     if w:
         metric("strom.vila_w", sum(w) / len(w))
     note(f"standby: {sum(w) / max(1, len(w)):.2f} W")
+
+
+@pytest.mark.slow
+def test_svacka_under_uppstarten(proto, plug, cfg, note):
+    """Ett halvsekundsavbrott medan lampan startar (lysdioderna tänds, WiFi
+    sänder): nätdelen sjunker då djupare än annars. Med brownoutgränsen på
+    kärnans nivå 0 slutade flashen fungera före brownoutvakten, och lampan
+    hängde tills en vakthund startade om den. Bara strömpåslag och brownout
+    är rena omstarter."""
+    reasons: dict[str, int] = {}
+    for _ in range(8):
+        power_cycle(proto, plug, 2)
+        time.sleep(random.uniform(0.5, 1.5))
+        plug.cycle(0.5)
+        s = proto.wait_alive(60)
+        reasons[s["reset"]] = reasons.get(s["reset"], 0) + 1
+        proto.wait_online(cfg.grans("uppkoppling_max_s", 60))
+    note(f"omstartsorsaker efter svackan: {reasons}, brownoutgräns nivå {s.get('bod', '?')}")
+    assert set(reasons) <= {"poweron", "brownout"}, f"vakthunden fick rädda lampan: {reasons}"

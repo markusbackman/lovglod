@@ -328,19 +328,33 @@ class Lamp:
     # Kommandon som bara läser och därför tål att skickas en gång till.
     _READ_ONLY = frozenset({"ping", "status", "settings", "frame", "marks", "help"})
 
-    def cmd(self, line: str, timeout: float = 4.0) -> dict:
+    def cmd(self, line: str, timeout: float | None = None) -> dict:
         """Skickar '#<line>' och väntar på svaret. Kastar LampError vid #err.
 
         Ett läsande kommando vars svar inte går att tolka skickas en gång till:
         en loggrad från en annan task i lampan kunde förr klyva svarsraden
         (1.9.0-dev.k5, #frame). Firmware från 1.9.0-dev.k7 skriver varje rad
-        hel, så omförsöket är bara för äldre versioner."""
+        hel, så omförsöket är bara för äldre versioner.
+
+        Svarar lampan att testläget saknas fast riggen vill ha det, har den
+        startat om och återställningen i _rearm() inte hunnit fram (över nätet
+        kommer startraden sent). Då slås testläget på och kommandot går igen.
+
+        Utan timeout: 4 s, och 8 s över nätet, där ett enstaka svar kan dröja."""
+        if timeout is None:
+            timeout = 8.0 if self.over_net else 4.0
         try:
             return self._cmd_once(line, timeout)
         except _BrokenReply as e:
             if line.split()[0] not in self._READ_ONLY:
                 raise
             self._note(f"[rigg] {e} — försöker igen")
+            return self._cmd_once(line, timeout)
+        except LampError as e:
+            if not (self.want_test and "kräver #test on" in str(e)):
+                raise
+            self._note(f"[rigg] {e} — slår på testläget och försöker igen")
+            self._cmd_once("test on", timeout)
             return self._cmd_once(line, timeout)
 
     def _cmd_once(self, line: str, timeout: float) -> dict:
@@ -369,7 +383,7 @@ class Lamp:
                 except json.JSONDecodeError as e:
                     raise _BrokenReply(f"#{line}: trasig JSON ({e}): {payload[:200]}") from e
 
-    def try_cmd(self, line: str, timeout: float = 4.0) -> dict | None:
+    def try_cmd(self, line: str, timeout: float | None = None) -> dict | None:
         try:
             return self.cmd(line, timeout)
         except LampError:

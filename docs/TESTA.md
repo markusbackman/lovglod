@@ -263,11 +263,19 @@ starta om. Heapen ska komma tillbaka efteråt.
 - Fem omstarter i rad med inställningarna orörda.
 
 ### `power`
-`test_power.py`, kräver plugg och VBUS-blockerare:
+`test_power.py`, kräver plugg och att ESP32:an inte matas från USB (VBUS-blockerare,
+eller riggen över nätet utan kabel):
 
 - Kallstart, och tid till online.
 - Många avbrott från 0,2 s till 8 s, ibland mitt i uppkopplingen. Lampan ska
   komma tillbaka varje gång, och inställningarna ska vara desamma efteråt.
+  Korta avbrott (under ~0,5 s) klarar lampan ofta på nätdelens kondensatorer;
+  de räknas som "överlevde".
+- Ett halvsekundsavbrott 0,5–1,5 s in i uppstarten (`slow`), när nätdelen
+  sjunker som djupast. Bara strömpåslag och brownout godkänns. Med kärnans
+  brownoutgräns (nivå 0, ~2,43 V) slutade flashen fungera först och lampan
+  hängde tills en vakthund startade om den; sedan v1.9.1-rc3 höjs gränsen
+  (`BROWNOUT_LEVEL` i config.h).
 - Avbrott 0–300 ms efter att en inställning sparats. Efteråt ska den vara
   gammal eller ny, aldrig skräp.
 - Full vit på högsta ljusstyrkan medan webbservern hamras. Ingen brownout,
