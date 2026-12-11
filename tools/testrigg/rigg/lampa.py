@@ -286,11 +286,18 @@ class Lamp:
     def _rearm(self) -> None:
         # setup() väntar ut uppstartsflödet innan loop() läser serieporten;
         # raden ligger i bufferten tills dess.
+        # Över nätet kommer startraden först när WiFi är uppe, och kanalen kan
+        # behöva ett par försök innan den tar emot igen: försök en minut.
         time.sleep(1.5)
-        try:
-            self.cmd("test on", timeout=10)
-        except LampError:
-            pass
+        end = time.time() + (60 if self.over_net else 0)
+        while True:
+            try:
+                self.cmd("test on", timeout=10)
+                return
+            except LampError:
+                if time.time() >= end:
+                    return
+                time.sleep(2)
 
     @property
     def over_net(self) -> bool:

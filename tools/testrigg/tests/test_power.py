@@ -16,7 +16,12 @@ pytestmark = pytest.mark.power
 VOLATILE = {"otaPending", "victoryUntil"}
 
 
-def power_cycle(lamp, plug, off_s: float, boot_timeout: float = 25):
+def power_cycle(lamp, plug, off_s: float, boot_timeout: float | None = None):
+    """Bryter strömmen off_s sekunder. Ger starten, eller None om ESP32:an
+    klarade sig igenom avbrottet på nätdelens kondensatorer (bara över nätet,
+    där ingen USB-kabel kan hålla den vid liv)."""
+    # Över nätet syns startraden först när lampan är tillbaka på WiFi.
+    boot_timeout = boot_timeout or (60 if lamp.over_net else 25)
     t0 = time.time()
     plug.off()
     time.sleep(off_s)
@@ -26,6 +31,8 @@ def power_cycle(lamp, plug, off_s: float, boot_timeout: float = 25):
     except Exception:  # noqa: BLE001
         s = lamp.try_cmd("status")
         if s and s["up"] > (time.time() - t0) * 1000:
+            if lamp.over_net:
+                return None
             pytest.skip("ESP32:an startade inte om — den matas från USB. "
                         "Sätt en USB-adapter som bryter VBUS mellan datorn och lampan.")
         raise
@@ -70,7 +77,9 @@ def test_manga_stromavbrott(proto, plug, cfg, request, note):
     reasons: dict[str, int] = {}
     for i in range(n):
         off = random.choice([0.2, 0.5, 1, 2, 3, 8])
-        power_cycle(proto, plug, off)
+        if power_cycle(proto, plug, off) is None:
+            reasons["överlevde"] = reasons.get("överlevde", 0) + 1
+            continue
         s = proto.wait_alive(20)
         reasons[s["reset"]] = reasons.get(s["reset"], 0) + 1
         # Ibland strömmen igen mitt i uppkopplingen, innan den hunnit klart.
@@ -82,7 +91,7 @@ def test_manga_stromavbrott(proto, plug, cfg, request, note):
     note(f"{n} avbrott, omstartsorsaker: {reasons}")
     after = {k: v for k, v in proto.settings().items() if k not in VOLATILE}
     assert before == after, "inställningarna ändrades av strömavbrotten"
-    assert set(reasons) <= {"poweron", "brownout"}, f"oväntade omstarter: {reasons}"
+    assert set(reasons) <= {"poweron", "brownout", "överlevde"}, f"oväntade omstarter: {reasons}"
 
 
 def test_avbrott_mitt_i_sparandet(proto, web, plug, cfg, note):
