@@ -482,6 +482,13 @@
 // Allt hämtas anonymt — källan måste vara publik.
 #define OTA_DEFAULT_SOURCE "markusbackman/lovglod"
 
+// Brownoutgränsen från setup() och framåt, ESP32-nivå 0–7 (0 ≈ 2,43 V,
+// 5 ≈ 2,70 V, 7 ≈ 2,80 V). Kärnans förval är 0, men flashen slutar fungera
+// runt 2,7 V: en kort svacka mellan de två hängde lampan tills en vakthund
+// startade om den (uppmätt med en Shelly, 0,5 s avbrott under uppstarten).
+// Vid 5 går brownoutvakten före flashen och startar om rent.
+#define BROWNOUT_LEVEL 5
+
 // Filnamnet på .bin-filen i releasen som ska installeras.
 #define OTA_ASSET_NAME  "firmware.bin"
 

@@ -14,6 +14,7 @@ struct StatusInfo {
     bool   otaOnTrial   = false;   // nyss installerad, inte kvitterad än
     String resetReason  = "okänd";  // varför enheten startade om sist
     bool   resetAbnormal = false;   // ...och om det var något att bry sig om
+    uint8_t brownoutLevel = 0;      // brownoutgränsen den här starten, se main.cpp
     String nightlyAt    = "—";      // lampans tid för nattlig omstart, "02:37"
     bool   pushMode     = false;   // matchläget matas in via POST /push
     bool   inWindow     = false;   // matchfönstret öppet: nextGame är den som pågår

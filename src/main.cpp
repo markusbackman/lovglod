@@ -20,6 +20,7 @@
 #include <ESPmDNS.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
+#include <soc/rtc_cntl_reg.h>
 
 #include "config.h"
 #include "netlog.h"
@@ -1289,6 +1290,29 @@ static void goOnline() {
 // Överlever en mjuk omstart men inte ett strömavbrott: sätts precis före den
 // nattliga omstarten, så att statussidan kan säga vilken omstart från koden
 // det var. Läses och nollas i setup().
+// ── Brownoutgränsen ─────────────────────────────────────────────────────────
+// Höjs till BROWNOUT_LEVEL (config.h) först av allt i setup(). Bootloadern och
+// den första tredjedels sekunden går fortfarande på kärnans nivå 0.
+//
+// Skyddet mot en startloop: en nätdel som sjunker under den nya gränsen vid
+// varje WiFi-sändning skulle annars ge en lampa som aldrig kommer upp. Efter
+// tre brownoutomstarter i rad behålls nivå 0 den starten. Räknaren ligger i
+// RTC-minnet, som överlever en brownout men inte ett strömavbrott.
+#define BOD_MARK 0x424F4400u                          // "BOD" + antal i rad
+static RTC_NOINIT_ATTR uint32_t rtcBodRun;
+
+static uint8_t raiseBrownoutLevel() {
+    uint32_t run = 0;
+    if (esp_reset_reason() == ESP_RST_BROWNOUT && (rtcBodRun & 0xFFFFFF00u) == BOD_MARK)
+        run = (rtcBodRun & 0xFF) + 1;
+    else if (esp_reset_reason() == ESP_RST_BROWNOUT)
+        run = 1;
+    rtcBodRun = BOD_MARK | std::min<uint32_t>(run, 255);
+    if (run >= 3) return 0;
+    REG_SET_FIELD(RTC_CNTL_BROWN_OUT_REG, RTC_CNTL_DBROWN_OUT_THRES, BROWNOUT_LEVEL);
+    return BROWNOUT_LEVEL;
+}
+
 #define NIGHTLY_MARK 0x4E415454u                      // "NATT"
 static RTC_NOINIT_ATTR uint32_t rtcNightlyMark;
 static bool gNightlyBoot = false;
@@ -1424,6 +1448,7 @@ static void serviceNightlyRestart() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 void setup() {
+    const uint8_t bod = raiseBrownoutLevel();
     // Testriggens #pixels-rad är upp till ~920 tecken, och loopen kan stå i
     // ett TLS-handslag i en sekund. Kärnans 256 byte räcker inte till det.
     Serial.setRxBufferSize(1024);
@@ -1446,6 +1471,11 @@ void setup() {
     }
     status.resetAbnormal = resetWasAbnormal();
     Logg.printf("[boot] föregående omstart: %s\n", status.resetReason.c_str());
+    status.brownoutLevel = bod;
+    if (bod == BROWNOUT_LEVEL)
+        Logg.printf("[boot] brownoutgräns nivå %u\n", bod);
+    else
+        Logg.printf("[boot] tre brownouts i rad — brownoutgränsen kvar på nivå %u\n", bod);
 
     settings.load();
     settings.noteBoot(esp_reset_reason() == ESP_RST_POWERON, status.resetAbnormal);

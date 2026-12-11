@@ -192,6 +192,7 @@ void cmdStatus() {
     d["flashMaxUs"]= rs.flashMaxUs;
     d["evLost"]    = Leds::eventsLost();
     d["reset"]     = resetKey(esp_reset_reason());
+    d["bod"]       = status.brownoutLevel;
     d["resetText"] = status.resetReason;
     d["boots"]     = settings.bootCount;
     d["abnormal"]  = settings.abnormalBoots;
