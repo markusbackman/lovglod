@@ -187,6 +187,9 @@ void cmdStatus() {
     d["showMaxUs"] = rs.showMaxUs;
     d["frameMaxUs"]= rs.frameMaxUs;
     d["showTimeouts"] = rs.showTimeouts;
+    d["flashOps"]  = rs.flashOps;
+    d["flashLate"] = rs.flashLate;
+    d["flashMaxUs"]= rs.flashMaxUs;
     d["evLost"]    = Leds::eventsLost();
     d["reset"]     = resetKey(esp_reset_reason());
     d["resetText"] = status.resetReason;

@@ -348,9 +348,21 @@ static bool __attribute__((noinline)) downloadAndInstall(const String &url,
     mbedtls_sha256_init(&sha);
     mbedtls_sha256_starts_ret(&sha, /*is224=*/0);
 
+    // En hel sektor åt gången till Update: då gör varje write() exakt en
+    // flashskrivning, och den kan läggas i ett flashfönster mellan två
+    // bildrutor (Leds::flashBegin). Bufferten på heapen — stacken är trång.
+    constexpr size_t SECTOR = 4096;
+    uint8_t *buf = (uint8_t *)malloc(SECTOR);
+    if (!buf) {
+        gStatus = "Inget minne för nedladdningen";
+        Update.abort();
+        http.end();
+        return false;
+    }
+
     Stream  *stream   = http.getStreamPtr();
-    uint8_t  buf[1024];
-    size_t   done     = 0;
+    size_t   fill     = 0;          // byte i buf som inte skrivits än
+    size_t   done     = 0;          // byte skrivna till flashen
     uint32_t lastData = millis();
     bool     ok       = true;
 
@@ -358,7 +370,7 @@ static bool __attribute__((noinline)) downloadAndInstall(const String &url,
         const size_t avail = stream->available();
         if (!avail) {
             if (!client.connected() || millis() - lastData > 20000) {
-                gStatus = "Nedladdningen bröts efter " + String(done) + " av " +
+                gStatus = "Nedladdningen bröts efter " + String(done + fill) + " av " +
                           String(len) + " byte";
                 ok = false;
                 break;
@@ -367,23 +379,31 @@ static bool __attribute__((noinline)) downloadAndInstall(const String &url,
             continue;
         }
 
-        const size_t want = avail < sizeof(buf) ? avail : sizeof(buf);
-        const int    n    = stream->readBytes(buf, want);
+        const size_t room = std::min(SECTOR - fill, (size_t)len - done - fill);
+        const size_t want = avail < room ? avail : room;
+        const int    n    = stream->readBytes(buf + fill, want);
         if (n <= 0) continue;
         lastData = millis();
 
         // Hashen räknas på det som kommer över nätet, inte på det som ligger i
         // flashen. Update:s egen bufferthantering är därmed ute ur bilden.
-        mbedtls_sha256_update_ret(&sha, buf, (size_t)n);
+        mbedtls_sha256_update_ret(&sha, buf + fill, (size_t)n);
+        fill += (size_t)n;
+        if (fill < SECTOR && done + fill < (size_t)len) continue;
 
-        if (Update.write(buf, (size_t)n) != (size_t)n) {
+        Leds::flashBegin();
+        const size_t wrote = Update.write(buf, fill);
+        Leds::flashEnd();
+        if (wrote != fill) {
             gStatus = String("Skrivfel mot flashen: ") + Update.errorString();
             ok = false;
             break;
         }
-        done += (size_t)n;
+        done += fill;
+        fill  = 0;
         showProgress(done, (unsigned int)len);
     }
+    free(buf);
     http.end();
 
     uint8_t digest[32];
@@ -402,7 +422,11 @@ static bool __attribute__((noinline)) downloadAndInstall(const String &url,
     if (!verifySignature(digest, rel.sigB64)) { Update.abort(); return false; }
     Logg.println("[ota] signatur OK");
 
-    if (!Update.end(true)) {
+    // end() skriver de första 16 byten och otadata (en sektorradering).
+    Leds::flashBegin();
+    const bool ended = Update.end(true);
+    Leds::flashEnd();
+    if (!ended) {
         gStatus = String("Kunde inte slutföra installationen: ") + Update.errorString();
         return false;
     }

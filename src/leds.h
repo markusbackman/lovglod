@@ -195,6 +195,15 @@ void setShowSetup(bool on);
 void setBrightness(uint8_t b);
 void setUpdateProgress(uint8_t percent);
 
+// Flashfönster för OTA-skrivningen. Medan flashen skrivs eller raderas är
+// cachen av på båda kärnorna, så rendertasken står still — mitt i en show()
+// blir det en halvskickad bildruta (RMT ger upp). flashBegin() väntar in nästa
+// färdiga bildruta och håller sedan listens lås, så att skrivningen hamnar
+// mellan två bildrutor. Inget anrop till Leds mellan begin och end: låset är
+// inte rekursivt.
+void flashBegin();
+void flashEnd();
+
 // Förlopp under uppstartsarbete som blockerar (nätverkstest, första
 // datahämtningen). Stapeln har ingen egen rörelse: stegen är få och långa, och
 // ett huvud som står still mellan dem säger ärligt att vi väntar på ett svar —
@@ -239,6 +248,11 @@ struct RenderStats {
     uint32_t showMaxUs    = 0;   // längsta FastLED.show()
     uint32_t frameMaxUs   = 0;   // längsta bildruta, ritning + utskrift
     uint32_t showTimeouts = 0;   // utskrifter som gav upp (RMT-felet)
+    // Flashskrivningar (OTA) i ett flashfönster, se flashBegin(). Bildrutor
+    // som väntade ut ett fönster räknas här och inte i late: pausen är planerad.
+    uint32_t flashOps     = 0;
+    uint32_t flashLate    = 0;
+    uint32_t flashMaxUs   = 0;   // längsta fönster — en blockradering är ~150 ms
 };
 // reset nollar toppvärdena (late, max), inte räknarna.
 RenderStats renderStats(bool reset = false);

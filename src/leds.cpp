@@ -173,6 +173,10 @@ float     gFade       = 1.0f;       // 0 = släckt, 1 = full, glider mot målet
 SemaphoreHandle_t gLock = nullptr;
 TaskHandle_t      gTask = nullptr;
 
+// Satt av flashEnd(): nästa bildruta kom efter ett flashfönster.
+bool     gFlashWaited = false;
+uint32_t gFlashT0     = 0;
+
 // Listens lås. Varje publik funktion i Leds tar det, och rendertasken håller
 // det genom hela bildrutan — även FastLED.show(), som tar 1–2 ms. Det går inte
 // att släppa före utskriften: RMT-drivrutinens statiska räknare tål inte två
@@ -1248,7 +1252,12 @@ void renderTask(void *) {
             Guard g;
             const TickType_t t = xTaskGetTickCount();
             // Mer än dubbla takten sedan förra bildrutan: en tappad bildruta.
-            if ((t - prev) > 2 * pdMS_TO_TICKS(1000 / FPS)) gStats.late++;
+            // Efter ett flashfönster är förseningen planerad och räknas för sig.
+            if ((t - prev) > 2 * pdMS_TO_TICKS(1000 / FPS)) {
+                if (gFlashWaited) gStats.flashLate++;
+                else              gStats.late++;
+            }
+            gFlashWaited = false;
             prev = t;
             const uint32_t t0 = micros();
             // Fryst klocka: tasken håller takten men ritar ingenting. Det gör
@@ -1537,6 +1546,29 @@ void setShowSetup(bool on)   { Guard g; gShowSetup = on; }
 
 void setBrightness(uint8_t b) { Guard g; FastLED.setBrightness(b); }
 
+void flashBegin() {
+    // Vänta in en färdig bildruta, så att skrivningen får hela perioden fram
+    // till nästa. En sektorskrivning (~12 ms) ryms då utan att någon bildruta
+    // kommer sent; en blockradering (~150 ms) gör det inte, men avbryter
+    // aldrig en utskrift. Står rendertasken (fryst klocka, ej startad) väntar
+    // vi högst två perioder.
+    if (gTask) {
+        const uint32_t n  = gStats.frames;
+        const uint32_t t0 = millis();
+        while (gStats.frames == n && millis() - t0 < 2 * 1000 / FPS) vTaskDelay(1);
+    }
+    xSemaphoreTake(gLock, portMAX_DELAY);
+    gFlashT0 = micros();
+}
+
+void flashEnd() {
+    const uint32_t us = micros() - gFlashT0;
+    gStats.flashOps++;
+    if (us > gStats.flashMaxUs) gStats.flashMaxUs = us;
+    gFlashWaited = true;
+    xSemaphoreGive(gLock);
+}
+
 void setUpdateProgress(uint8_t percent) {
     Guard g;
     gUpdatePercent = percent > 100 ? 100 : percent;
@@ -1578,6 +1610,7 @@ RenderStats renderStats(bool reset) {
     const RenderStats s = gStats;
     if (reset) {
         gStats.late = gStats.showMaxUs = gStats.frameMaxUs = 0;   // räknarna står kvar
+        gStats.flashLate = gStats.flashMaxUs = 0;
     }
     return s;
 }
