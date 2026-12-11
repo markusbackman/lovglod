@@ -1,5 +1,6 @@
 #include "testrigg.h"
 #include "netlog.h"
+#include "vakthund.h"
 
 #include <ArduinoJson.h>
 #include <WiFi.h>
@@ -193,6 +194,7 @@ void cmdStatus() {
     d["evLost"]    = Leds::eventsLost();
     d["reset"]     = resetKey(esp_reset_reason());
     d["bod"]       = status.brownoutLevel;
+    if (Vakthund::last().length()) d["wdtNote"] = Vakthund::last();
     d["resetText"] = status.resetReason;
     d["boots"]     = settings.bootCount;
     d["abnormal"]  = settings.abnormalBoots;

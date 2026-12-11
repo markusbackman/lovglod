@@ -32,6 +32,7 @@
 #include "netcheck.h"
 #include "telemetry.h"
 #include "testrigg.h"
+#include "vakthund.h"
 
 // Skjuter upp OTA-kvittensen. Arduino-kärnan kvitterar annars redan i
 // initArduino() (cores/esp32/esp32-hal-misc.c), alltså innan setup() ens körts,
@@ -1471,6 +1472,9 @@ void setup() {
     }
     status.resetAbnormal = resetWasAbnormal();
     Logg.printf("[boot] föregående omstart: %s\n", status.resetReason.c_str());
+    Vakthund::begin(esp_reset_reason() == ESP_RST_TASK_WDT);
+    if (Vakthund::last().length())
+        Logg.printf("[boot] vakthunden: %s\n", Vakthund::last().c_str());
     status.brownoutLevel = bod;
     if (bod == BROWNOUT_LEVEL)
         Logg.printf("[boot] brownoutgräns nivå %u\n", bod);
@@ -1498,20 +1502,28 @@ void setup() {
 
     // Kort uppstartsflöde så man ser att listen lever. Rendertasken ritar
     // svepet; här väntar vi bara ut det innan nätet tar över.
+    VAKT_AT("setup:leds");
     Leds::start();
     Testrigg::mark("leds");
     delay(BOOT_FILL_MS + BOOT_HOLD_MS);
 
+    VAKT_AT("setup:wifi");
     if (settings.hasWifi()) beginConnect();
     else                    enterPortal(false);
 }
 
 void loop() {
+    VAKT_AT("portal");
     Portal::loop();
+    VAKT_AT("ota-validering");
     serviceOtaValidation();
+    VAKT_AT("netlog");
     NetLog::loop();
+    VAKT_AT("seriell");
     handleSerialCommands();
+    VAKT_AT("testrigg");
     Testrigg::loop();
+    VAKT_AT("loop");
     if (Portal::demoPending()) demoKey(Portal::takeDemo());
     demoLoop();
 
@@ -1520,6 +1532,7 @@ void loop() {
 
     switch (gState) {
         case AppState::Connecting:
+            VAKT_AT("ansluter");
             if (gWifiFaked && !Testrigg::wifiHeld()) {
                 // "Routern" är tillbaka. Byt nät utan att börja om tidsgränsen.
                 gWifiFaked = false;
@@ -1549,6 +1562,7 @@ void loop() {
             break;
 
         case AppState::Online: {
+            VAKT_AT("online");
             if (WiFi.status() != WL_CONNECTED) {
                 Logg.println("[wifi] tappade anslutningen");
                 Shl::sseStop();
@@ -1581,6 +1595,7 @@ void loop() {
 
             if (!pushActive() && (gFetchNow || (int32_t)(millis() - gNextScheduleFetch) >= 0)) {
                 const uint32_t f0 = millis();
+                VAKT_AT("hämtar schemat");
                 refreshSchedule(gFirstFetchPending);
                 Testrigg::noteFetch(millis() - f0);
                 Testrigg::mark(gDataOk ? "schedule" : "schedule_fail");

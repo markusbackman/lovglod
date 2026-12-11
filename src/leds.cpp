@@ -3,6 +3,7 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <esp_task_wdt.h>
+#include "vakthund.h"
 #include "leds.h"
 #include "netlog.h"
 #include "config.h"
@@ -121,7 +122,9 @@ void show(uint8_t brightness) {
         showProbe(brightness);
     } else {
         if (gRgbw) packRgbw(leds);
+        Vakthund::ledStage = Vakthund::LED_SHOW;
         FastLED.show(brightness);
+        Vakthund::ledStage = Vakthund::LED_DRAW;
     }
     // FASTLED_RMT_MAX_TICKS_FOR_GTX_SEM ger upp efter 100 ms. En vanlig
     // utskrift av 150 dioder tar under 5 ms, så över 50 ms är en som gav upp.
@@ -1249,7 +1252,9 @@ void renderTask(void *) {
     TickType_t prev = last;
     for (;;) {
         {
+            Vakthund::ledStage = Vakthund::LED_LOCK;
             Guard g;
+            Vakthund::ledStage = Vakthund::LED_DRAW;
             const TickType_t t = xTaskGetTickCount();
             // Mer än dubbla takten sedan förra bildrutan: en tappad bildruta.
             // Efter ett flashfönster är förseningen planerad och räknas för sig.
@@ -1266,7 +1271,9 @@ void renderTask(void *) {
             const uint32_t us = micros() - t0;
             if (us > gStats.frameMaxUs) gStats.frameMaxUs = us;
         }
+        Vakthund::ledStage = Vakthund::LED_SLEEP;
         esp_task_wdt_reset();
+        Vakthund::ledFedMs = millis();
         // Efter en stall (flashskrivning, ett show() som fick ge upp) ligger
         // `last` långt efter. vTaskDelayUntil skulle då rita ikapp med en skur
         // bildrutor rygg mot rygg — det som gått förlorat är ändå förlorat.
