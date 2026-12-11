@@ -102,6 +102,8 @@ DEFS: dict[str, Def] = {
     "nat.sse_ater":          Def("SSE-återanslutningar", "st", LOWER, 1, 0, G_NET),
     "nat.webb_ms":           Def("Webbsidan svarar", "ms", LOWER, 100, 0.25, G_NET, "GET /"),
     "nat.webb_debug_ms":     Def("/debug svarar", "ms", LOWER, 150, 0.25, G_NET),
+    "nat.portal_byte":       Def("Statussidan över nätet", "B", LOWER, 1024, 0.10, G_NET,
+                                 "/ med stilmall, logga och ikon, första besöket"),
     "nat.wifi_tillbaka_s":   Def("Tillbaka efter WiFi-avbrott", "s", LOWER, 3, 0.20, G_NET,
                                  "från att routern kommer tillbaka till online"),
     "nat.cpu0":              Def("CPU-last, kärna 0", "%", LOWER, 3, 0.15, G_NET,

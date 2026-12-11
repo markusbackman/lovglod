@@ -24,6 +24,7 @@ markers = [
     "boot: uppstartens tider, mjukt och till flottan",
     "render: bildrutor, referenser och tider",
     "stress: hög last, flood och missbruk",
+    "portal: webbsidorna, det de länkar till och formulären",
     "fault: felinjektion — WiFi, krascher, vakthund",
     "power: smarta pluggen — strömavbrott, brownout, effekt",
     "replay: inspelade matcher genom /push",

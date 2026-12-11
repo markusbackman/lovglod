@@ -203,6 +203,22 @@ Grindar före `vX.Y.Z` (stabil):
 bildrutetider mot gränserna i `rigg.toml`), alla 17 lägen ritar något, ett mål
 tänds och tar slut, sucken, webbservern svarar.
 
+### `portal` — webbsidorna som en webbläsare ser dem
+`test_portal.py`, körs också med `smoke`. Statussidan, `/ljus`, `/strip` och
+`/debug` hämtas hela och ska sluta med `</html>`, så att en sida som kapas
+eller får slut på minne medan den byggs syns. Allt sidorna länkar till
+(stilmallen, loggan, ikonen) ska svara 200 med rätt typ, och det som kommer
+gzippat ska gå att packa upp till en hel SVG eller stilmall. Stilmallens
+adress ska bära firmwareversionen, annars visar en uppdaterad lampa förra
+versionens cachade CSS. Okända adresser och setup-portalens `/setup` och
+`/save` ska svara 404 i stationsläget. Till sist skickas båda
+inställningsformulären på statussidan tillbaka precis som sidan fyllt i dem:
+inget fält och ingen inställning i `#settings` får ändras. Mätvärdet
+`nat.portal_byte` är vad ett första besök på statussidan hämtar över nätet.
+
+Setup-portalen i AP-läget täcks inte: riggen skulle behöva koppla upp sig mot
+lampans eget nät och tappa kontakten med lampan under tiden.
+
 ### `boot` — uppstartens tider
 `test_uppstart.py`: tre mjuka omstarter (`#crash restart`) med varje
 milstolpe mätt, och (`slow`) från omstart till att första rapporten nått
