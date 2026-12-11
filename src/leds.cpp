@@ -4,6 +4,7 @@
 #include <freertos/task.h>
 #include <esp_task_wdt.h>
 #include "leds.h"
+#include "netlog.h"
 #include "config.h"
 
 namespace {
@@ -1314,7 +1315,7 @@ void begin(LedStrip strip, uint16_t count) {
     FastLED.clear(true);
     memset(sparkleLevel, 0, sizeof(sparkleLevel));
     gModeSince = clk();
-    Serial.printf("[led] %s, %u dioder\n", stripName(strip), gCount);
+    Logg.printf("[led] %s, %u dioder\n", stripName(strip), gCount);
 }
 
 // Kärna 1 är loopTasks, och det är där RMT-avbrottet ligger; WiFi och lwIP har
@@ -1329,7 +1330,7 @@ void start() {
     if (gTask) return;
     xTaskCreatePinnedToCore(renderTask, "leds", LED_TASK_STACK, nullptr, 2, &gTask, 1);
     if (esp_task_wdt_add(gTask) != ESP_OK)
-        Serial.println("[led] rendertasken står utan vakthund");
+        Logg.println("[led] rendertasken står utan vakthund");
 }
 
 // Utan lås: läser bara taskens egen bokföring.
@@ -1374,7 +1375,7 @@ void configure(LedStrip strip, uint16_t count) {
         applyStrip(strip, count);
         memset(sparkleLevel, 0, sizeof(sparkleLevel));
     }
-    Serial.printf("[led] byter till %s, %u dioder\n", stripName(strip), gCount);
+    Logg.printf("[led] byter till %s, %u dioder\n", stripName(strip), gCount);
 }
 
 const char *stripName(LedStrip strip) {
@@ -1460,7 +1461,7 @@ void triggerGoal(uint32_t delayMs, uint8_t importance) {
         if (gPendingCount >= GOAL_QUEUE_MAX) {
             // Sex obesvarade mål inom fördröjningen händer inte i en hockeymatch.
             // Skulle det ändå ske är det bättre att tappa ett än att tappa kön.
-            Serial.println("[led] målkön full — hoppar över fördröjningen");
+            Logg.println("[led] målkön full — hoppar över fördröjningen");
             delayMs = 0;
         } else {
             const uint32_t at = now + delayMs;
@@ -1488,7 +1489,7 @@ void sigh(uint32_t delayMs) {
     // inget fyrverkeri pågår och förra sucken är slut, oftast nästa bildruta.
     if (gSighCount >= GOAL_QUEUE_MAX) {
         // Som målkön: hellre en suck för mycket i otid än att tappa kön.
-        Serial.println("[led] suckkön full — suckar direkt");
+        Logg.println("[led] suckkön full — suckar direkt");
         startSigh();
         return;
     }

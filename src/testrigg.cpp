@@ -1,4 +1,5 @@
 #include "testrigg.h"
+#include "netlog.h"
 
 #include <ArduinoJson.h>
 #include <WiFi.h>
@@ -36,6 +37,7 @@ bool     gWifiHold  = false;
 constexpr uint16_t HOG_MAX = 256;
 void    *gHog[HOG_MAX];
 uint16_t gHogCount = 0;
+uint32_t gHogUntil = 0;            // millis() då minnet släpps av sig självt, 0 = aldrig
 
 // Uppstartens milstolpar. Namnen är strängliteraler, så pekaren räcker.
 struct Mark { const char *name; uint32_t ms; };
@@ -124,14 +126,14 @@ const char *resetKey(esp_reset_reason_t r) {
 
 // ── Svar ────────────────────────────────────────────────────────────────────
 void ok(const char *cmd, JsonDocument &doc) {
-    Serial.printf("#ok %s ", cmd);
-    serializeJson(doc, Serial);
-    Serial.println();
+    Logg.printf("#ok %s ", cmd);
+    serializeJson(doc, Logg);
+    Logg.println();
 }
 
-void ok(const char *cmd) { Serial.printf("#ok %s {}\n", cmd); }
+void ok(const char *cmd) { Logg.printf("#ok %s {}\n", cmd); }
 
-void err(const char *cmd, const char *why) { Serial.printf("#err %s %s\n", cmd, why); }
+void err(const char *cmd, const char *why) { Logg.printf("#err %s %s\n", cmd, why); }
 
 // Ordet nummer i (0 = kommandot) i en rad med mellanslag emellan.
 String word(const String &line, uint8_t i) {
@@ -363,19 +365,31 @@ void cmdWifi(const String &line) {
     const long s = constrain(word(line, 2).toInt(), 1, 3600);
     gWifiHold  = true;
     gWifiUntil = millis() + s * 1000UL;
-    Serial.printf("[test] WiFi borta i %ld s\n", s);
-    WiFi.disconnect(false, false);
+    Logg.printf("[test] WiFi borta i %ld s\n", s);
+    // Svaret först: över nätet är det WiFi som bär det, och det försvinner nu.
     ok("wifi");
+    NetLog::flush();
+    WiFi.disconnect(false, false);
 }
 
+void freeHog() {
+    while (gHogCount) free(gHog[--gHogCount]);
+    gHogUntil = 0;
+}
+
+// #hog <kB> [ms]: med ms släpps minnet av sig självt efter så lång tid. Över
+// nätet behövs det: med heapen nästan slut tystnar WiFi, och då når #hog 0
+// aldrig fram.
 void cmdHog(const String &line) {
     const long kb = constrain(word(line, 1).toInt(), 0, HOG_MAX);
-    while (gHogCount) free(gHog[--gHogCount]);
+    const long ms = constrain(word(line, 2).toInt(), 0, 120000);
+    freeHog();
     while (gHogCount < kb) {
         void *p = malloc(1024);
         if (!p) break;
         gHog[gHogCount++] = p;
     }
+    if (gHogCount && ms) gHogUntil = (millis() + ms) | 1;
     JsonDocument d;
     d["kb"]   = gHogCount;
     d["heap"] = ESP.getFreeHeap();
@@ -386,21 +400,25 @@ void cmdCrash(const String &line) {
     const String a = word(line, 1);
     if (a == "panic") {
         ok("crash");
+        NetLog::flush();
         Serial.flush();
         volatile int *p = nullptr;
         *p = 1;                                     // LoadStoreError → panic
     } else if (a == "abort") {
         ok("crash");
+        NetLog::flush();
         Serial.flush();
         abort();
     } else if (a == "render") {
         // Rendertasken står still på låset tills vakthunden slår till.
         ok("crash");
+        NetLog::flush();
         Serial.flush();
         Leds::testHoldLock(15000);
         err("crash", "vakthunden slog inte till inom 15 s");
     } else if (a == "restart") {
         ok("crash");
+        NetLog::flush();
         Serial.flush();
         ESP.restart();
     } else {
@@ -409,12 +427,12 @@ void cmdCrash(const String &line) {
 }
 
 void help() {
-    Serial.println("#ok help {\"read\":[\"ping\",\"status\",\"settings\",\"frame\",\"stats reset\",\"marks\"],"
+    Logg.println("#ok help {\"read\":[\"ping\",\"status\",\"settings\",\"frame\",\"stats reset\",\"marks\"],"
                    "\"test\":[\"test on|off\",\"mode <läge>|off\",\"mood <lead> <int> <tryck>\","
                    "\"goal [vikt] [s]\",\"sigh\",\"dance\",\"clock freeze|run|step <n>\","
                    "\"reset [frö]\",\"fill <rrggbb> [lj]\",\"px <i> <rrggbb> [lj]\","
                    "\"pixels <hex> [lj]\",\"pattern off\",\"bright <n>\",\"wifi drop <s>\","
-                   "\"sse drop\",\"hog <kB>\",\"stall <ms>\",\"crash panic|abort|render|restart\"]}");
+                   "\"hog <kB> [ms]\",\"stall <ms>\",\"crash panic|abort|render|restart\"]}");
 }
 
 }  // namespace
@@ -426,7 +444,7 @@ void mark(const char *name) {
     if (gMarkCount >= MARK_MAX) return;
     const uint32_t now = millis();
     gMarks[gMarkCount++] = {name, now};
-    if (gTest) Serial.printf("#evt {\"ev\":\"mark\",\"m\":\"%s\",\"ms\":%lu}\n",
+    if (gTest) Logg.printf("#evt {\"ev\":\"mark\",\"m\":\"%s\",\"ms\":%lu}\n",
                              name, (unsigned long)now);
 }
 
@@ -445,7 +463,7 @@ void noteTelemetry(bool okSent, uint32_t ms) {
 void begin(bool poweredOn) {
     if (poweredOn) rtcTestMark = 0;
     gTest = rtcTestMark == TEST_MARK;
-    if (gTest) Serial.println("[test] testläget på sedan förra starten");
+    if (gTest) Logg.println("[test] testläget på sedan förra starten");
     for (int c = 0; c < 2; c++) gIdleTask[c] = xTaskGetIdleTaskHandleForCPU(c);
     esp_register_freertos_tick_hook_for_cpu(tickHook0, 0);
     esp_register_freertos_tick_hook_for_cpu(tickHook1, 1);
@@ -493,7 +511,7 @@ void handleLine(const String &raw) {
             gWifiHold = false;
             while (gHogCount) free(gHog[--gHogCount]);
         }
-        Serial.printf("[test] testläget %s\n", gTest ? "på" : "av");
+        Logg.printf("[test] testläget %s\n", gTest ? "på" : "av");
         ok("test");
         return;
     }
@@ -529,7 +547,6 @@ void handleLine(const String &raw) {
         return;
     }
     if (cmd == "wifi")   { cmdWifi(line); return; }
-    if (cmd == "sse")    { Shl::sseStop(); status.sseLive = false; ok("sse"); return; }
     if (cmd == "hog")    { cmdHog(line); return; }
     if (cmd == "stall") {
         const long ms = constrain(word(line, 1).toInt(), 0, 20000);
@@ -557,7 +574,12 @@ void loop() {
 
     if (gWifiHold && (int32_t)(millis() - gWifiUntil) >= 0) {
         gWifiHold = false;
-        Serial.println("[test] WiFi tillbaka");
+        Logg.println("[test] WiFi tillbaka");
+    }
+
+    if (gHogUntil && (int32_t)(millis() - gHogUntil) >= 0) {
+        freeHog();
+        Logg.println("[test] minnet från #hog släppt");
     }
 
     Leds::Event e;
@@ -572,9 +594,9 @@ void loop() {
             case Leds::EV_SIGH:         d["ev"] = "sigh"; break;
             case Leds::EV_SHOW_TIMEOUT: d["ev"] = "show_timeout"; d["ms"] = e.a; break;
         }
-        Serial.print("#evt ");
-        serializeJson(d, Serial);
-        Serial.println();
+        Logg.print("#evt ");
+        serializeJson(d, Logg);
+        Logg.println();
     }
 }
 

@@ -1,4 +1,5 @@
 #include "netcheck.h"
+#include "netlog.h"
 #include "config.h"
 #include <WiFi.h>
 
@@ -15,7 +16,7 @@ void step() {
 }
 
 void line(const String &s) {
-    Serial.println("[net] " + s);
+    Logg.println("[net] " + s);
     gReport += s;
     gReport += '\n';
 }

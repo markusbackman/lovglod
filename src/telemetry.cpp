@@ -1,4 +1,5 @@
 #include "telemetry.h"
+#include "netlog.h"
 #include "config.h"
 #include "settings.h"
 #include "leds.h"
@@ -298,7 +299,7 @@ void checkCrashedInSend() {
                      String(rtcCrumb.heap) + " B, minsta lediga stack " +
                      String(rtcCrumb.stack) + " B, omstart: " + resetCode() +
                      ", " + String(rtcCrumb.crashes) + " gånger sedan strömpåslag";
-        Serial.printf("[tele] förra rapporten %s\n", gLastCrash.c_str());
+        Logg.printf("[tele] förra rapporten %s\n", gLastCrash.c_str());
         event("tele_crash", String(stageName(rtcCrumb.stage)) + " heap=" +
                             String(rtcCrumb.heap) + " stack=" + String(rtcCrumb.stack));
         Preferences p;
@@ -350,7 +351,7 @@ void loop(bool inLiveWindow) {
         const bool ok = send(full, support);
         Testrigg::noteTelemetry(ok, millis() - s0);
         gNextSend  = millis() + (ok ? interval() : TELEMETRY_RETRY_MS);
-        Serial.printf("[tele] %s — %s\n", gStatus.c_str(), gLastTrace.c_str());
+        Logg.printf("[tele] %s — %s\n", gStatus.c_str(), gLastTrace.c_str());
         return;
     }
 
@@ -369,7 +370,7 @@ void loop(bool inLiveWindow) {
     const bool ok = send(settings.telemetryExtended);
     Testrigg::noteTelemetry(ok, millis() - s0);
     gNextSend = millis() + (ok ? interval() : TELEMETRY_RETRY_MS);
-    Serial.printf("[tele] %s — %s\n", gStatus.c_str(), gLastTrace.c_str());
+    Logg.printf("[tele] %s — %s\n", gStatus.c_str(), gLastTrace.c_str());
 }
 
 String preview() {

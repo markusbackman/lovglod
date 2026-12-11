@@ -1,4 +1,5 @@
 #include "portal.h"
+#include "netlog.h"
 #include "config.h"
 #include "settings.h"
 #include "shl.h"
@@ -775,6 +776,15 @@ void handleNetTest() {
     server.send(303);
 }
 
+// Testriggen över nätet (src/netlog.cpp). Av som standard: kanalen kan slå på
+// testläget och krascha lampan, så den slås bara på för en lampa i en rigg.
+void handleNetLog() {
+    if (stationOnly()) return;
+    NetLog::setEnabled(server.arg("on") == "1");
+    server.sendHeader("Location", "/debug");
+    server.send(303);
+}
+
 void handleTelemetrySend() {
     if (stationOnly()) return;
     // TLS-anropet tar en sekund eller mer — loopen skickar, sidan laddas om.
@@ -923,6 +933,20 @@ void handleDebug() {
         p += F("</pre><form method=POST action=/telemetri>"
                "<button class=ghost type=submit>Skicka rapport nu</button></form></div>");
     }
+    p += F("<h2>Testriggen</h2><div class=card><p class=note>");
+    if (NetLog::enabled()) {
+        p += F("Testriggen når lampan över nätet, på port ");
+        p += String(NETLOG_PORT);
+        p += F(". Den kan slå på testläget och krascha lampan med flit — "
+               "stäng av när lampan inte sitter i en rigg.</p>"
+               "<form method=POST action=/testrigg><input type=hidden name=on value=0>"
+               "<button class=ghost type=submit>Stäng testriggen över nätet</button></form></div>");
+    } else {
+        p += F("Av. Slå på bara för en lampa i testriggen: den får då styra "
+               "lampan över nätet, utan USB-kabel.</p>"
+               "<form method=POST action=/testrigg><input type=hidden name=on value=1>"
+               "<button class=ghost type=submit>Slå på testriggen över nätet</button></form></div>");
+    }
     p += F("<h2>LED-list</h2><div class=card><p class=note>");
     p += htmlEscape(String(Leds::stripName(settings.ledStrip)) + ", " +
                     String(settings.ledCount) + " dioder");
@@ -1044,6 +1068,7 @@ void registerRoutes() {
     server.on("/refresh",  HTTP_POST, handleRefresh);
     server.on("/nettest",  HTTP_POST, handleNetTest);
     server.on("/telemetri", HTTP_POST, handleTelemetrySend);
+    server.on("/testrigg", HTTP_POST, handleNetLog);
     server.on("/push",     HTTP_POST, handlePush);
     server.on("/ljus",     HTTP_GET,  handleLight);
     server.on("/ljus",     HTTP_POST, handleLightPost);
@@ -1086,7 +1111,7 @@ void startAccessPoint() {
     server.begin();
     gRunning = true;
 
-    Serial.printf("[portal] AP igång: %s → http://%s/\n", ssid,
+    Logg.printf("[portal] AP igång: %s → http://%s/\n", ssid,
                   WiFi.softAPIP().toString().c_str());
 }
 
@@ -1096,7 +1121,7 @@ void startStationServer() {
     registerRoutes();
     server.begin();
     gRunning = true;
-    Serial.printf("[portal] Statussida: http://%s/\n", WiFi.localIP().toString().c_str());
+    Logg.printf("[portal] Statussida: http://%s/\n", WiFi.localIP().toString().c_str());
 }
 
 void stop() {

@@ -22,6 +22,7 @@
 #include <esp_system.h>
 
 #include "config.h"
+#include "netlog.h"
 #include "settings.h"
 #include "leds.h"
 #include "portal.h"
@@ -137,9 +138,9 @@ static uint8_t  gDemoPct   = 0;
 static uint32_t gDemoSince = 0;      // senaste tangent — se DEMO_TIMEOUT_MS
 
 static void demoList() {
-    Serial.println("[demo] animationer — tangent visar, g = mål, b = stort mål, s = suck, x = normalt");
+    Logg.println("[demo] animationer — tangent visar, g = mål, b = stort mål, s = suck, x = normalt");
     for (uint8_t i = 0; i < kDemoCount; i++)
-        Serial.printf("       %c  %s\n", kDemo[i].key, kDemo[i].name);
+        Logg.printf("       %c  %s\n", kDemo[i].key, kDemo[i].name);
 }
 
 // Matchljuset ritar ur MatchMood, som main.cpp annars räknar fram ur matchen.
@@ -170,7 +171,7 @@ static void demoSelect(int8_t idx) {
     Leds::lockMode(kDemo[idx].mode);
     status.demo  = kDemo[idx].name;
     status.state = String("Demo — ") + kDemo[idx].name;
-    Serial.printf("[demo] %c — %s\n", kDemo[idx].key, kDemo[idx].name);
+    Logg.printf("[demo] %c — %s\n", kDemo[idx].key, kDemo[idx].name);
 }
 
 static void demoOff() {
@@ -181,7 +182,7 @@ static void demoOff() {
     Leds::setIdle(settings.idleFx, settings.idleCycle, settings.idleSet, settings.idleDwellMin);
     Leds::setHoliday(HOLIDAY_NONE);      // loop() räknar fram dagens igen nästa varv
     Leds::unlockMode();
-    Serial.println("[demo] av — normal drift igen");
+    Logg.println("[demo] av — normal drift igen");
 }
 
 // Två av lägena har ingen egen rörelse att titta på: uppstartssvepet är en
@@ -193,7 +194,7 @@ static void demoLoop() {
     // En lampa i någons vardagsrum får inte bli stående i demoläget för att
     // ingen tryckte "Normal drift" — då missar den nästa match.
     if (millis() - gDemoSince > DEMO_TIMEOUT_MS) {
-        Serial.println("[demo] tio minuter utan tangent — tillbaka till normal drift");
+        Logg.println("[demo] tio minuter utan tangent — tillbaka till normal drift");
         demoOff();
         return;
     }
@@ -246,7 +247,7 @@ static bool victoryActive() {
     if (!settings.victoryUntil || !gTimeSynced) return false;
     if (time(nullptr) < (time_t)settings.victoryUntil) return true;
     settings.clearVictory();
-    Serial.println("[seger] fönstret slut — tillbaka till vanlig glöd");
+    Logg.println("[seger] fönstret slut — tillbaka till vanlig glöd");
     return false;
 }
 
@@ -266,7 +267,7 @@ static void maybeArmVictory(const LastResult &lr) {
     }
 
     settings.noteVictory((uint32_t)lr.startUtc, (uint32_t)(now + VICTORY_DURATION_MS / 1000));
-    Serial.printf("[seger] %s — firar i %lu h\n",
+    Logg.printf("[seger] %s — firar i %lu h\n",
                   lr.summary.c_str(), VICTORY_DURATION_MS / 3600000UL);
 }
 
@@ -299,7 +300,7 @@ static bool winStillGlows() {
 static void serviceSparkles() {
     const bool on = winStillGlows();
     if (on != Leds::sparkles())
-        Serial.printf("[gnistor] %s\n",
+        Logg.printf("[gnistor] %s\n",
                       on ? "på — vinsten lyser till nästa match" : "av");
     Leds::setSparkles(on);
     status.sparkles = on;
@@ -310,7 +311,7 @@ static void serviceSparkles() {
 static bool refreshLastResult() {
     LastResult lr;
     if (!Shl::fetchLastResult(lr)) {
-        Serial.printf("[shl] resultat misslyckades: %s\n", Shl::lastError().c_str());
+        Logg.printf("[shl] resultat misslyckades: %s\n", Shl::lastError().c_str());
         return false;
     }
     gWonLast     = lr.won;
@@ -325,10 +326,10 @@ static bool refreshLastResult() {
 // Kortet har trasig auto-reset och kräver BOOT-knappen för att flashas. Med
 // de här kommandona går det att nollställa WiFi och felsöka utan att flasha.
 static void printSerialHelp() {
-    Serial.println("  kommandon:  w = glöm WiFi och starta om   n = kör nätverkstest");
-    Serial.println("              i = status                    r = starta om");
-    Serial.println("              d = lista animationer          x = avsluta demoläget");
-    Serial.println("              g = mål   b = stort mål   s = suck   (fler i listan under d)");
+    Logg.println("  kommandon:  w = glöm WiFi och starta om   n = kör nätverkstest");
+    Logg.println("              i = status                    r = starta om");
+    Logg.println("              d = lista animationer          x = avsluta demoläget");
+    Logg.println("              g = mål   b = stort mål   s = suck   (fler i listan under d)");
 }
 
 // Demoläget styrs med samma tangenter från seriemonitorn och från knapparna på
@@ -341,15 +342,15 @@ static bool demoKey(char c) {
             demoOff();
             return true;
         case 'g':
-            Serial.println("[demo] MÅL!");
+            Logg.println("[demo] MÅL!");
             Leds::triggerGoal();
             return true;
         case 'b':
-            Serial.println("[demo] AVGÖRANDE MÅL!");
+            Logg.println("[demo] AVGÖRANDE MÅL!");
             Leds::triggerGoal(0, 255);
             return true;
         case 's':
-            Serial.println("[demo] motståndarmål — suck");
+            Logg.println("[demo] motståndarmål — suck");
             Leds::sigh();
             return true;
     }
@@ -363,44 +364,54 @@ static void handleSerialKey(char c);
 // En rad som börjar med # är testriggens (src/testrigg.cpp) och samlas ihop
 // till radslutet. Allt annat är de vanliga entangentskommandona, som verkar
 // direkt — seriemonitorn skickar varje tangent för sig, utan radslut.
-static String   gCmdLine;
-static bool     gInCmd = false;
-static uint32_t gCmdAt = 0;
+struct CmdInput {
+    String   line;
+    bool     inCmd = false;
+    uint32_t at    = 0;
+};
+static CmdInput gSerialIn, gNetIn;
 
-static void handleSerialCommands() {
-    while (Serial.available()) {
-        const char c = Serial.read();
-        if (gInCmd) {
+static void handleCommands(Stream &in, CmdInput &st) {
+    while (in.available()) {
+        const char c = in.read();
+        if (st.inCmd) {
             if (c == '\n' || c == '\r') {
-                gInCmd = false;
-                Testrigg::handleLine(gCmdLine);
-                gCmdLine = "";
+                st.inCmd = false;
+                Testrigg::handleLine(st.line);
+                st.line = "";
                 return;                   // en rad per varv, resten nästa
             }
-            if (gCmdLine.length() < 1000) gCmdLine += c;
+            if (st.line.length() < 1000) st.line += c;
             continue;
         }
         if (c == '#') {
-            gInCmd = true;
-            gCmdLine = "";
-            gCmdAt = millis();
+            st.inCmd = true;
+            st.line = "";
+            st.at = millis();
             continue;
         }
-        while (Serial.available() && Serial.peek() != '#') Serial.read();  // resten av raden
+        if (c == '\n' || c == '\r') continue;   // radslut efter en tangent över nätet
+        while (in.available() && in.peek() != '#') in.read();  // resten av raden
         handleSerialKey(c);
         return;
     }
     // En halv rad som aldrig fick sitt radslut ska inte äta nästa tangent.
-    if (gInCmd && millis() - gCmdAt > 3000) {
-        gInCmd = false;
-        gCmdLine = "";
+    if (st.inCmd && millis() - st.at > 3000) {
+        st.inCmd = false;
+        st.line = "";
     }
+}
+
+// Seriekabeln och, när den är på, testriggens TCP-kanal (src/netlog.cpp).
+static void handleSerialCommands() {
+    handleCommands(Serial, gSerialIn);
+    if (Stream *net = NetLog::client()) handleCommands(*net, gNetIn);
 }
 
 static void handleSerialKey(char c) {
     switch (c) {
         case 'w': case 'W':
-            Serial.println("[cmd] glömmer sparat WiFi, startar om i setup-läge");
+            Logg.println("[cmd] glömmer sparat WiFi, startar om i setup-läge");
             settings.clearWifi();
             delay(300);
             ESP.restart();
@@ -408,27 +419,27 @@ static void handleSerialKey(char c) {
 
         case 'n': case 'N':
             if (WiFi.status() == WL_CONNECTED) NetCheck::run(showWorkStep);
-            else Serial.println("[cmd] inte ansluten");
+            else Logg.println("[cmd] inte ansluten");
             break;
 
         case 'r': case 'R':
-            Serial.println("[cmd] startar om");
+            Logg.println("[cmd] startar om");
             delay(200);
             ESP.restart();
             break;
 
         case 'i': case 'I':
-            Serial.printf("[cmd] v%s  läge=%s  SSID=\"%s\"  IP=%s  heap=%u kB\n",
+            Logg.printf("[cmd] v%s  läge=%s  SSID=\"%s\"  IP=%s  heap=%u kB\n",
                           FW_VERSION, status.state.c_str(), settings.wifiSsid.c_str(),
                           WiFi.localIP().toString().c_str(), ESP.getFreeHeap() / 1024);
-            Serial.printf("      LED-list:    %s, %u dioder\n",
+            Logg.printf("      LED-list:    %s, %u dioder\n",
                           Leds::stripName(settings.ledStrip), settings.ledCount);
             if (status.pushMode)
-                Serial.println("      datakälla:   push från mockservern");
+                Logg.println("      datakälla:   push från mockservern");
             else
-                Serial.printf("      datakälla:   %s\n", Shl::apiBaseUrl().c_str());
-            Serial.printf("      nästa match: %s\n", status.nextGame.c_str());
-            Serial.printf("      senaste:     %s\n", status.lastResult.c_str());
+                Logg.printf("      datakälla:   %s\n", Shl::apiBaseUrl().c_str());
+            Logg.printf("      nästa match: %s\n", status.nextGame.c_str());
+            Logg.printf("      senaste:     %s\n", status.lastResult.c_str());
             break;
 
         case 'd': case 'D':
@@ -480,7 +491,7 @@ static void markTimeSynced() {
     gTimeSynced        = true;
     status.timeSynced  = true;
     Testrigg::mark("time");
-    Serial.printf("[tid] synkad: %s\n",
+    Logg.printf("[tid] synkad: %s\n",
                   formatLocal(time(nullptr), "%Y-%m-%d %H:%M").c_str());
 }
 
@@ -498,7 +509,7 @@ static void syncTime() {
         markTimeSynced();
     } else {
         // Inte ett slutgiltigt nej. serviceTimeSync() fortsätter pröva.
-        Serial.println("[tid] NTP gick inte fram — prövar vidare i bakgrunden");
+        Logg.println("[tid] NTP gick inte fram — prövar vidare i bakgrunden");
         gNextTimeRetry = millis() + TIME_RETRY_MS;
     }
 }
@@ -521,7 +532,7 @@ static void serviceTimeSync() {
     gNextTimeRetry = millis() + TIME_RETRY_MS;
 
     if (!clockIsSane()) {
-        Serial.println("[tid] klockan står stilla — ber om tiden igen");
+        Logg.println("[tid] klockan står stilla — ber om tiden igen");
         configTzTime(TZ_STOCKHOLM, NTP_SERVER_1, NTP_SERVER_2);
         return;
     }
@@ -531,7 +542,7 @@ static void serviceTimeSync() {
     // Det vi hämtade utan klocka är räknat mot 1970: winStillGlows() och
     // maybeArmVictory() gav båda upp direkt. Hämta om.
     gFetchNow = true;
-    Serial.println("[tid] hämtar om matchdata som räknades utan klocka");
+    Logg.println("[tid] hämtar om matchdata som räknades utan klocka");
 }
 
 // ── Datahämtning ────────────────────────────────────────────────────────────
@@ -563,7 +574,7 @@ static void refreshSchedule(bool showProgress) {
     if (showProgress) showWorkStep(0, 2);
 
     const bool resultOk = refreshLastResult();
-    if (resultOk) Serial.printf("[shl] senaste: %s\n", status.lastResult.c_str());
+    if (resultOk) Logg.printf("[shl] senaste: %s\n", status.lastResult.c_str());
     if (showProgress) showWorkStep(1, 2);
 
     NextGame n;
@@ -573,7 +584,7 @@ static void refreshSchedule(bool showProgress) {
     // match vars fönster fortfarande är öppet går den före.
     NextGame live;
     if (rememberedLiveGame(live) && (!nextOk || n.uuid != live.uuid)) {
-        Serial.printf("[shl] återupptar pågående match %s (%s – %s)\n",
+        Logg.printf("[shl] återupptar pågående match %s (%s – %s)\n",
                       live.uuid.c_str(), live.homeCode.c_str(), live.awayCode.c_str());
         n = live;
         nextOk = true;
@@ -582,7 +593,7 @@ static void refreshSchedule(bool showProgress) {
         // mitt i matchen — nyinflashad, efter en OTA eller efter strömavbrott —
         // är klubbsajtens matchlista enda stället matchen syns.
         if (Shl::fetchOngoingGame(live)) {
-            Serial.printf("[shl] pågående match hittad %s (%s – %s)\n",
+            Logg.printf("[shl] pågående match hittad %s (%s – %s)\n",
                           live.uuid.c_str(), live.homeCode.c_str(), live.awayCode.c_str());
             n = live;
             nextOk = true;
@@ -594,11 +605,11 @@ static void refreshSchedule(bool showProgress) {
         gNext = n;
         status.nextGame = n.homeCode + " – " + n.awayCode + "  " +
                           formatKickoff(n.startUtc);
-        Serial.printf("[shl] nästa: %s\n", status.nextGame.c_str());
+        Logg.printf("[shl] nästa: %s\n", status.nextGame.c_str());
     } else {
         gNext = NextGame();
         status.nextGame = "Ingen match hittad";
-        Serial.printf("[shl] schema misslyckades: %s\n", Shl::lastError().c_str());
+        Logg.printf("[shl] schema misslyckades: %s\n", Shl::lastError().c_str());
     }
     if (showProgress) showWorkStep(2, 2);
 
@@ -616,7 +627,7 @@ static void refreshSchedule(bool showProgress) {
         gScheduleRetryMs   = gScheduleRetryMs ? std::min<uint32_t>(gScheduleRetryMs * 2, POLL_SCHEDULE_MS)
                                               : SCHEDULE_RETRY_MIN_MS;
         gNextScheduleFetch = millis() + gScheduleRetryMs;
-        Serial.printf("[shl] ingen kontakt — felläge, nytt försök om %lu min\n",
+        Logg.printf("[shl] ingen kontakt — felläge, nytt försök om %lu min\n",
                       gScheduleRetryMs / 60000UL);
     }
 }
@@ -699,7 +710,7 @@ static uint32_t goalDelayMs(int home, int away) {
     const long     shl  = max(0L, lag);
     const uint32_t wait = full > (uint32_t)shl * 1000 ? full - (uint32_t)shl * 1000 : 0;
     status.shlLag = String(shl) + " s efter arenan, lampan väntade " + String(wait / 1000) + " s";
-    Serial.printf("[mål] SHL %ld s efter arenan, tv-fördröjning %u s → väntar %u s\n",
+    Logg.printf("[mål] SHL %ld s efter arenan, tv-fördröjning %u s → väntar %u s\n",
                   shl, (unsigned)settings.goalDelayS, (unsigned)(wait / 1000));
     return wait;
 }
@@ -779,11 +790,11 @@ static bool walkonMode(const LiveInfo &li, LedMode &out) {
         gWalkonState   = li.state;
         gWalkonPeriod  = li.period;
         gWalkonElapsed = li.elapsedS;
-        Serial.printf("[intåg] %ld s före nedsläpp\n", (long)toStart);
+        Logg.printf("[intåg] %ld s före nedsläpp\n", (long)toStart);
     } else if (li.state != gWalkonState || li.period != gWalkonPeriod ||
                li.elapsedS != gWalkonElapsed) {
         gWalkonDone = true;
-        Serial.printf("[intåg] nedsläpp syns, %ld s efter planerad start\n", (long)-toStart);
+        Logg.printf("[intåg] nedsläpp syns, %ld s efter planerad start\n", (long)-toStart);
         return false;
     }
 
@@ -874,7 +885,7 @@ static void maybeDance() {
 
     settings.noteVictory((uint32_t)gNext.startUtc,
                          (uint32_t)(time(nullptr) + VICTORY_DURATION_MS / 1000));
-    Serial.printf("[seger] slutsignal %d–%d — segerdans, sedan firar i %lu h\n",
+    Logg.printf("[seger] slutsignal %d–%d — segerdans, sedan firar i %lu h\n",
                   gShownOurs, gShownTheirs, VICTORY_DURATION_MS / 3600000UL);
     Leds::dance();
 }
@@ -886,7 +897,7 @@ static void maybeReplayDance() {
     if (gShownOurs <= gShownTheirs) return;
     if (Leds::mode() == LED_GOAL || Leds::pendingGoals()) return;
     gReplayDanced = true;
-    Serial.printf("[uppspelning] slutsignal %d–%d — segerdans, sparas inte\n",
+    Logg.printf("[uppspelning] slutsignal %d–%d — segerdans, sparas inte\n",
                   gShownOurs, gShownTheirs);
     Leds::dance();
 }
@@ -1011,13 +1022,13 @@ static void applyScore(const LiveScore &fresh) {
     // ställningen hittills, så en rättelse eller omsändning ger inga nya.
     if (ourGoals > 0) {
         const uint8_t imp = goalImportance(ours, theirs);
-        Serial.printf("[MÅL] Björklöven! %d–%d, vikt %u%s%s\n", fresh.home, fresh.away, imp,
+        Logg.printf("[MÅL] Björklöven! %d–%d, vikt %u%s%s\n", fresh.home, fresh.away, imp,
                       ourGoals > 1 ? "  (flera mål på en gång)" : "",
                       delayMs ? "  (väntar på tv)" : "");
         for (int i = 0; i < ourGoals; i++) Leds::triggerGoal(delayMs, imp);
     }
     if (theirGoals > 0) {
-        Serial.printf("[mål] motståndaren. %d–%d%s%s\n", fresh.home, fresh.away,
+        Logg.printf("[mål] motståndaren. %d–%d%s%s\n", fresh.home, fresh.away,
                       theirGoals > 1 ? "  (flera mål på en gång)" : "",
                       delayMs ? "  (suck väntar på tv)" : "");
         for (int i = 0; i < theirGoals; i++) Leds::sigh(delayMs);
@@ -1031,7 +1042,7 @@ static void serviceLive() {
         gInLiveWindow = inWindow;
         status.inWindow = gInLiveWindow;
         if (inWindow) {
-            Serial.println("[live] matchfönster öppet — kopplar upp mot live-strömmen");
+            Logg.println("[live] matchfönster öppet — kopplar upp mot live-strömmen");
             settings.noteLiveGame(gNext.uuid, (uint32_t)gNext.startUtc,
                                   gNext.homeCode, gNext.awayCode);
             Shl::sseStart(gNext.uuid, gNext.startUtc);
@@ -1040,7 +1051,7 @@ static void serviceLive() {
             // då ser den ut att ligga i framtiden. Se gFetchNow.
             gNextResultPoll = millis();
         } else {
-            Serial.println("[live] matchfönster stängt");
+            Logg.println("[live] matchfönster stängt");
             Shl::sseStop();
             gScore = LiveScore();
             resetMood();
@@ -1096,7 +1107,7 @@ static bool pushActive() {
 
 static void applyPush(const PushState &p) {
     if (!pushActive()) {
-        Serial.println("[push] mockservern styr — egen hämtning pausad");
+        Logg.println("[push] mockservern styr — egen hämtning pausad");
         Shl::sseStop();
         status.sseLive = false;
         gScore = LiveScore();          // ny källa: kalibrera om innan mål räknas
@@ -1136,7 +1147,7 @@ static void applyPush(const PushState &p) {
     if (gInLiveWindow != p.live) {
         gInLiveWindow = p.live;
         status.inWindow = gInLiveWindow;
-        Serial.printf("[push] matchfönster %s\n", p.live ? "öppet" : "stängt");
+        Logg.printf("[push] matchfönster %s\n", p.live ? "öppet" : "stängt");
         if (!p.live) {
             gScore = LiveScore();
             status.liveScore = "—";
@@ -1163,7 +1174,7 @@ static void applyPush(const PushState &p) {
     if (p.hasFrames) {
         JsonDocument doc;
         if (const DeserializationError err = deserializeJson(doc, p.frames)) {
-            Serial.printf("[uppspelning] ramarna gick inte att tolka: %s\n", err.c_str());
+            Logg.printf("[uppspelning] ramarna gick inte att tolka: %s\n", err.c_str());
             return;
         }
         for (JsonVariantConst f : doc.as<JsonArrayConst>()) {
@@ -1176,7 +1187,7 @@ static void applyPush(const PushState &p) {
 // Tystnar mockservern tar lampan över igen istället för att frysa fast i ett
 // påhittat matchläge.
 static void endPushMode() {
-    Serial.println("[push] tyst för länge — tillbaka till egen hämtning");
+    Logg.println("[push] tyst för länge — tillbaka till egen hämtning");
     status.pushMode    = false;
     gPushUntil         = 0;
     gInLiveWindow = false;
@@ -1196,7 +1207,7 @@ static bool gWifiFaked = false;       // ansluter till testriggens döda nät
 
 static void beginConnect() {
     Testrigg::mark("wifi_start");
-    Serial.printf("[wifi] ansluter till \"%s\"\n", settings.wifiSsid.c_str());
+    Logg.printf("[wifi] ansluter till \"%s\"\n", settings.wifiSsid.c_str());
     Portal::stop();
 
     // Släck innan radion går igång. Uppstartsflödet lämnar hela listen tänd, och
@@ -1224,7 +1235,7 @@ static void beginConnect() {
 //   false → inget WiFi sparat, användaren ska ansluta till vårt nät  (grönt)
 //   true  → sparat WiFi men det svarar inte                          (rött)
 static void enterPortal(bool credentialsFailed) {
-    Serial.printf("[wifi] %s — startar portalen\n",
+    Logg.printf("[wifi] %s — startar portalen\n",
                   credentialsFailed ? "sparat WiFi svarar inte"
                                     : "inget WiFi sparat");
 
@@ -1241,7 +1252,7 @@ static void enterPortal(bool credentialsFailed) {
 
 static void goOnline() {
     Testrigg::mark("wifi");
-    Serial.printf("[wifi] ansluten, IP %s\n", WiFi.localIP().toString().c_str());
+    Logg.printf("[wifi] ansluten, IP %s\n", WiFi.localIP().toString().c_str());
     gWifiEverUp = true;               // halva friskkriteriet, se B5
 
     syncTime();
@@ -1313,7 +1324,7 @@ static void checkRollbackState() {
     if (esp_ota_get_state_partition(running, &st) == ESP_OK &&
         st == ESP_OTA_IMG_PENDING_VERIFY) {
         gOtaOnTrial = true;
-        Serial.printf("[ota] ny firmware på prov — kvitteras när WiFi varit uppe "
+        Logg.printf("[ota] ny firmware på prov — kvitteras när WiFi varit uppe "
                       "och %lu min gått\n", OTA_VALIDATE_AFTER_MS / 60000UL);
         return;                       // otaPendingVersion namnger den vi provar
     }
@@ -1331,13 +1342,13 @@ static void checkRollbackState() {
     // Utan den kontrollen skulle en vanlig USB-flash mitt i ett pågående prov
     // se likadan ut, och versionen svartlistas helt i onödan.
     if (esp_ota_get_last_invalid_partition() == nullptr) {
-        Serial.printf("[ota] %s ersattes utan rollback (USB-flash?) — glömmer den\n",
+        Logg.printf("[ota] %s ersattes utan rollback (USB-flash?) — glömmer den\n",
                       settings.otaPendingVersion.c_str());
         settings.clearOtaPending();
         return;
     }
 
-    Serial.printf("[ota] %s rullades tillbaka av bootloadern — kör %s igen\n",
+    Logg.printf("[ota] %s rullades tillbaka av bootloadern — kör %s igen\n",
                   settings.otaPendingVersion.c_str(), FW_VERSION);
     Telemetry::event("ota_rollback", settings.otaPendingVersion);
     settings.noteOtaRollback(settings.otaPendingVersion);
@@ -1360,14 +1371,14 @@ static void serviceOtaValidation() {
         settings.clearOtaPending();
         Telemetry::event("ota_ok", FW_VERSION);
         Testrigg::mark("ota_valid");
-        Serial.println(healthy ? "[ota] kvitterad som frisk — rollback avblåst"
+        Logg.println(healthy ? "[ota] kvitterad som frisk — rollback avblåst"
                                : "[ota] inget WiFi konfigurerat — kvitterar ändå");
         return;
     }
 
     if (!expired) return;
 
-    Serial.println("[ota] blev aldrig frisk — startar om så bootloadern kan "
+    Logg.println("[ota] blev aldrig frisk — startar om så bootloadern kan "
                    "rulla tillbaka");
     delay(200);
     ESP.restart();
@@ -1403,7 +1414,7 @@ static void serviceNightlyRestart() {
     const int min = lt.tm_hour * 60 + lt.tm_min;
     if (min < nightlyMinute() || min >= NIGHTLY_END_MIN) return;
 
-    Serial.printf("[natt] nattlig omstart, %02d:%02d (upptid %lu h)\n", lt.tm_hour,
+    Logg.printf("[natt] nattlig omstart, %02d:%02d (upptid %lu h)\n", lt.tm_hour,
                   lt.tm_min, (unsigned long)(millis() / 3600000UL));
     Shl::sseStop();
     rtcNightlyMark = NIGHTLY_MARK;
@@ -1417,10 +1428,11 @@ void setup() {
     // ett TLS-handslag i en sekund. Kärnans 256 byte räcker inte till det.
     Serial.setRxBufferSize(1024);
     Serial.begin(115200);
+    NetLog::begin();
     delay(200);
     Testrigg::begin(esp_reset_reason() == ESP_RST_POWERON);
     Testrigg::mark("setup");
-    Serial.println("\n\n== LövGlöd v" FW_VERSION " ==");
+    Logg.println("\n\n== LövGlöd v" FW_VERSION " ==");
     printSerialHelp();
 
     gNightlyBoot   = esp_reset_reason() == ESP_RST_SW && rtcNightlyMark == NIGHTLY_MARK;
@@ -1433,13 +1445,13 @@ void setup() {
         status.nightlyAt = hm;
     }
     status.resetAbnormal = resetWasAbnormal();
-    Serial.printf("[boot] föregående omstart: %s\n", status.resetReason.c_str());
+    Logg.printf("[boot] föregående omstart: %s\n", status.resetReason.c_str());
 
     settings.load();
     settings.noteBoot(esp_reset_reason() == ESP_RST_POWERON, status.resetAbnormal);
-    Serial.printf("[boot] start nr %lu, %lu onormala omstarter sedan strömpåslag\n",
+    Logg.printf("[boot] start nr %lu, %lu onormala omstarter sedan strömpåslag\n",
                   (unsigned long)settings.bootCount, (unsigned long)settings.abnormalBoots);
-    Serial.printf("[boot] lampans kod: %s\n", settings.supportCode().c_str());
+    Logg.printf("[boot] lampans kod: %s\n", settings.supportCode().c_str());
     Telemetry::event("boot");
     Telemetry::checkCrashedInSend();
     checkRollbackState();
@@ -1467,6 +1479,7 @@ void setup() {
 void loop() {
     Portal::loop();
     serviceOtaValidation();
+    NetLog::loop();
     handleSerialCommands();
     Testrigg::loop();
     if (Portal::demoPending()) demoKey(Portal::takeDemo());
@@ -1507,7 +1520,7 @@ void loop() {
 
         case AppState::Online: {
             if (WiFi.status() != WL_CONNECTED) {
-                Serial.println("[wifi] tappade anslutningen");
+                Logg.println("[wifi] tappade anslutningen");
                 Shl::sseStop();
                 status.sseLive = false;
                 beginConnect();
@@ -1533,7 +1546,7 @@ void loop() {
                 status.liveScore   = "—";
                 status.sseLive     = false;
                 gFetchNow          = true;
-                Serial.printf("[shl] hämtar om från %s\n", Shl::apiBaseUrl().c_str());
+                Logg.printf("[shl] hämtar om från %s\n", Shl::apiBaseUrl().c_str());
             }
 
             if (!pushActive() && (gFetchNow || (int32_t)(millis() - gNextScheduleFetch) >= 0)) {
@@ -1548,7 +1561,7 @@ void loop() {
                 if (gNetCheckOnFail) {
                     gNetCheckOnFail = false;
                     if (!gDataOk) {
-                        Serial.println("[net] första hämtningen misslyckades — kör nätverksdiagnostiken");
+                        Logg.println("[net] första hämtningen misslyckades — kör nätverksdiagnostiken");
                         NetCheck::run(showWorkStep);
                     }
                 }

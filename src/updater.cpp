@@ -1,4 +1,5 @@
 #include "updater.h"
+#include "netlog.h"
 #include "config.h"
 #include "settings.h"
 #include "leds.h"
@@ -396,10 +397,10 @@ static bool __attribute__((noinline)) downloadAndInstall(const String &url,
         Update.abort();
         return false;
     }
-    Serial.println("[ota] sha256 OK");
+    Logg.println("[ota] sha256 OK");
 
     if (!verifySignature(digest, rel.sigB64)) { Update.abort(); return false; }
-    Serial.println("[ota] signatur OK");
+    Logg.println("[ota] signatur OK");
 
     if (!Update.end(true)) {
         gStatus = String("Kunde inte slutföra installationen: ") + Update.errorString();
@@ -412,7 +413,7 @@ bool checkAndApply(const String &source) {
     ReleaseInfo rel;
     noteChecked();
     if (!queryLatest(source, rel)) {
-        Serial.printf("[ota] kontroll misslyckades: %s\n", gStatus.c_str());
+        Logg.printf("[ota] kontroll misslyckades: %s\n", gStatus.c_str());
         return false;
     }
 
@@ -421,7 +422,7 @@ bool checkAndApply(const String &source) {
     if (rel.version == current) {
         // Versionen står redan på raden ovanför (Firmware). Här räcker domen.
         gStatus = "Senaste versionen körs";
-        Serial.printf("[ota] %s\n", gStatus.c_str());
+        Logg.printf("[ota] %s\n", gStatus.c_str());
         settings.clearOtaFailures();
         return false;
     }
@@ -429,34 +430,34 @@ bool checkAndApply(const String &source) {
     if (settings.otaBlocked(rel.version)) {
         gStatus = "Version " + rel.version + " misslyckades " + String(settings.otaBadCount) +
                   " gånger — hoppas över";
-        Serial.printf("[ota] %s\n", gStatus.c_str());
+        Logg.printf("[ota] %s\n", gStatus.c_str());
         return false;
     }
 
     // Versionen *skiljer sig* — inte nödvändigtvis nyare. Det är avsiktligt:
     // markerar du en trasig release som pre-release på GitHub pekar
     // /releases/latest tillbaka på den förra, och lampan rullar tillbaka.
-    Serial.printf("[ota] %s → %s\n", current.c_str(), rel.version.c_str());
+    Logg.printf("[ota] %s → %s\n", current.c_str(), rel.version.c_str());
 
     // Fail closed innan en enda byte laddas ner. En release utan summa eller
     // signatur är inte "osignerad men okej", den är en release vi inte kan
     // avgöra något om.
     if (!rel.sha256Hex.length() || !rel.sigB64.length()) {
         gStatus = "Releasen saknar sha256 eller signatur — installerar inte";
-        Serial.printf("[ota] %s\n", gStatus.c_str());
+        Logg.printf("[ota] %s\n", gStatus.c_str());
         settings.noteOtaFailure(rel.version);
         Telemetry::event("ota_fail", rel.version + ": " + gStatus);
         return false;
     }
 
     const String binUrl = rel.binUrl;
-    Serial.printf("[ota] hämtar %s\n", binUrl.c_str());
+    Logg.printf("[ota] hämtar %s\n", binUrl.c_str());
 
     gStatus = "Installerar " + rel.version + "…";
     Leds::setUpdateProgress(0);
 
     if (!downloadAndInstall(binUrl, rel)) {
-        Serial.printf("[ota] misslyckades: %s\n", gStatus.c_str());
+        Logg.printf("[ota] misslyckades: %s\n", gStatus.c_str());
         settings.noteOtaFailure(rel.version);
         Telemetry::event("ota_fail", rel.version + ": " + gStatus);
         Leds::setMode(LED_STANDBY);
@@ -469,7 +470,7 @@ bool checkAndApply(const String &source) {
     settings.noteOtaPending(rel.version);
 
     gStatus = "Installerade " + rel.version;
-    Serial.println("[ota] klar — startar om i den nya firmwaren, på prov");
+    Logg.println("[ota] klar — startar om i den nya firmwaren, på prov");
     Leds::setUpdateProgress(100);
     delay(200);                           // så rendertasken hinner visa full stapel
     ESP.restart();
