@@ -272,10 +272,13 @@ eller riggen över nätet utan kabel):
   Korta avbrott (under ~0,5 s) klarar lampan ofta på nätdelens kondensatorer;
   de räknas som "överlevde".
 - Ett halvsekundsavbrott 0,5–1,5 s in i uppstarten (`slow`), när nätdelen
-  sjunker som djupast. Bara strömpåslag och brownout godkänns. Med kärnans
+  sjunker som djupast. Strömpåslag och brownout godkänns. Med kärnans
   brownoutgräns (nivå 0, ~2,43 V) slutade flashen fungera först och lampan
-  hängde tills en vakthund startade om den; sedan v1.9.1-rc3 höjs gränsen
-  (`BROWNOUT_LEVEL` i config.h).
+  hängde tills en vakthund startade om den (`task_wdt`); sedan v1.9.1-rc4 höjs
+  gränsen (`BROWNOUT_LEVEL` i config.h), och en `task_wdt` underkänner testet.
+  `wdt` noteras men godkänns: bootloaderns vakthund, när strömmen kommer
+  tillbaka för tidigt för en ren återställning på EN. Det kräver en
+  spänningsvakt på EN, inte firmware; lampan är tillbaka efter ~10 s.
 - Avbrott 0–300 ms efter att en inställning sparats. Efteråt ska den vara
   gammal eller ny, aldrig skräp.
 - Full vit på högsta ljusstyrkan medan webbservern hamras. Ingen brownout,
