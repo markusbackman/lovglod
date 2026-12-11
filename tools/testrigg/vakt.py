@@ -14,6 +14,9 @@ Körs av launchd på riggdatorn var femtonde minut (se docs/TESTA.md,
   4. Sätter statusen till success eller failure, med en rad om vad som hände,
      och skickar en push-notis om [vakt] ntfy är ifyllt: antalen, vilka tester
      som föll och vad som är nytt eller fixat sedan förra provade releasen.
+  5. Lägger körningen på GitHub-releasen: testrigg-<tagg>.html (rapporten),
+     testrigg-<tagg>.zip (alla loggar och rapportmappar) och ett avsnitt
+     "Testriggen" i release-texten med utfallet och de fallna testerna.
 
 En körning som inte kom igång (ingen lampa, inget nät) räknas inte som provad:
 nästa varv försöker igen, högst tre gånger per release.
@@ -21,6 +24,7 @@ nästa varv försöker igen, högst tre gånger per release.
     python vakt.py            # ett varv, som launchd kör det
     python vakt.py --prova    # visa vad som skulle hända, ändra inget
     python vakt.py --tagg v1.9.0-rc9   # prova just den, även om den är provad
+    python vakt.py --bifoga v1.9.0-rc9 # lägg en tidigare körning på releasen
 
 Inställningarna ligger i rigg.toml under [vakt]; se rigg.example.toml.
 """
@@ -164,6 +168,106 @@ def push_text(tag: str, text: str, counts: dict, failed: list[str], prev: dict |
     return "\n".join(lines)[:3800]
 
 
+MARK_START, MARK_END = "<!-- testrigg -->", "<!-- /testrigg -->"
+PRIVATE_IP = re.compile(r"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")
+
+
+def run_dirs(natt_dir: Path | None, since: str, tag: str) -> list[Path]:
+    """Rapportmapparna (resultat/<fw>/<tid>/) som hör till en natt-körning: de
+    som startade efter den och före nästa, under versionen som provades
+    (en hand-körning däremellan kan ha provat en annan)."""
+    start = natt_dir.name.removeprefix("natt-") if natt_dir else since
+    later = sorted(p.name.removeprefix("natt-") for p in RESULTS.glob("natt-2*")
+                   if p.name.removeprefix("natt-") > start)
+    end = later[0] if later else "9"
+    runs = sorted((p for p in RESULTS.glob("*/2*") if p.is_dir()
+                   and start <= p.name < end and (p / "session.json").exists()),
+                  key=lambda p: p.name)
+    mine = [p for p in runs if p.parent.name == tag.removeprefix("v")]
+    return mine or runs
+
+
+def attach(tag: str, entry: dict, natt_dir: Path | None, runs: list[Path],
+           prev: dict | None, secret: str = "") -> None:
+    """Lägger körningen på GitHub-releasen: testrigg-<tag>.zip (natt-loggarna och
+    varje rapportmapp), testrigg-<tag>.html (den sista rapporten, att öppna
+    direkt) och ett avsnitt "Testriggen" sist i release-texten. Repot är
+    publikt, så lokala IP-adresser och ntfy-ämnet skrivs över först."""
+    import tempfile
+
+    def scrub(src: Path, dst: Path) -> None:
+        text = src.read_text(encoding="utf-8", errors="replace")
+        text = PRIVATE_IP.sub("x.x.x.x", text)
+        if secret:
+            text = text.replace(secret, "…")
+        dst.write_text(text, encoding="utf-8")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / f"testrigg-{tag}"
+        root.mkdir()
+        if natt_dir and natt_dir.is_dir():
+            (root / "natt").mkdir()
+            for f in natt_dir.iterdir():
+                if f.is_file() and not f.name.startswith("."):
+                    scrub(f, root / "natt" / f.name)
+        for d in runs:
+            (root / d.name).mkdir()
+            for f in d.iterdir():
+                if f.is_file():
+                    scrub(f, root / d.name / f.name)
+        files = [shutil.make_archive(str(root), "zip", tmp, root.name)]
+        last = next((d for d in reversed(runs) if (d / "rapport.html").exists()), None)
+        if last:
+            html = Path(tmp) / f"testrigg-{tag}.html"
+            scrub(last / "rapport.html", html)
+            files.append(str(html))
+        gh("release", "upload", tag, *files, "--clobber")
+
+    repo = json.loads(gh("repo", "view", "--json", "nameWithOwner"))["nameWithOwner"]
+    url = f"https://github.com/{repo}/releases/download/{tag}"
+    verdict = {"success": "✅ godkänd", "failure": "❌ föll"}.get(entry.get("utfall"),
+                                                               "⚠️ kom inte igång")
+    lines = [MARK_START, "## Testriggen", "",
+             f"**{verdict}** — {entry['text']} ({entry.get('tid', '')})"]
+    counts, failed = entry.get("antal") or {}, entry.get("fallna") or []
+    if counts:
+        lines.append("")
+        lines.append(", ".join(f"{counts[k]} {k}" for k in
+                               ("passed", "failed", "errors", "error", "skipped", "deselected")
+                               if k in counts))
+    if prev is not None and prev.get("fallna") is not None:
+        before = set(prev["fallna"])
+        groups = [(f"Nya fel sedan {prev['tagg']}", [f for f in failed if f not in before]),
+                  (f"Fixat sedan {prev['tagg']}", [f for f in before if f not in failed]),
+                  ("Faller fortfarande", [f for f in failed if f in before])]
+    else:
+        groups = [("Föll", failed)]
+    for head, items in groups:
+        if items:
+            lines += ["", f"{head}:"] + [f"- `{f}`" for f in items]
+    lines += ["", f"Rapport: [testrigg-{tag}.html]({url}/testrigg-{tag}.html) · "
+                  f"alla loggar: [testrigg-{tag}.zip]({url}/testrigg-{tag}.zip)", MARK_END]
+    body = json.loads(gh("release", "view", tag, "--json", "body"))["body"] or ""
+    body = re.sub(re.escape(MARK_START) + r".*?" + re.escape(MARK_END), "", body,
+                  flags=re.S).rstrip()
+    new = (body + "\n\n" if body else "") + "\n".join(lines) + "\n"
+    with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8", delete=False) as fh:
+        fh.write(new)
+    try:
+        gh("release", "edit", tag, "--notes-file", fh.name)
+    finally:
+        Path(fh.name).unlink(missing_ok=True)
+
+
+def previous(state: dict, tag: str) -> dict | None:
+    """Den provade releasen närmast före tag, att jämföra de fallna testerna med."""
+    me = state.get(tag, {}).get("tid") or "9"
+    best = max(((t, x) for t, x in state.items() if t != tag
+                and x.get("fallna") is not None and x.get("tid", "") < me),
+               key=lambda tx: tx[1]["tid"], default=None)
+    return dict(best[1], tagg=best[0]) if best else None
+
+
 def update_repo(branch: str) -> None:
     """git pull utan att tappa riggens egna rader i historik.jsonl, som är
     incheckad men skrivs av varje körning."""
@@ -255,11 +359,30 @@ def main() -> int:
     ap.add_argument("--tagg", default=None, help="prova just den här releasen")
     ap.add_argument("--notis", default=None, metavar="TAGG",
                     help="skicka om notisen för en redan provad release, kör inget")
+    ap.add_argument("--bifoga", default=None, metavar="TAGG",
+                    help="lägg en redan provad körning på GitHub-releasen, kör inget")
     args = ap.parse_args()
 
     RESULTS.mkdir(exist_ok=True)
     cfg = settings()
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
+
+    if args.bifoga:
+        tag = args.bifoga
+        e = state.get(tag)
+        if not e or not e.get("utfall") or e["utfall"] == "hoppad":
+            print(f"{tag}: ingen provad körning i {STATE.name}")
+            return 1
+        natt_dir = max((p for p in RESULTS.glob("natt-2*") if (p / f"{tag}.log").exists()),
+                       key=lambda p: p.name, default=None)
+        runs = run_dirs(natt_dir, "", tag) if natt_dir else []
+        print(f"{tag}: {natt_dir.name if natt_dir else 'ingen natt-mapp'}, "
+              f"rapporter: {' '.join(str(r.relative_to(RESULTS)) for r in runs) or 'inga'}")
+        if args.prova:
+            return 0
+        attach(tag, e, natt_dir, runs, previous(state, tag), cfg["ntfy"])
+        print(f"{tag}: bifogad")
+        return 0
 
     if args.notis:
         e = state.get(args.notis)
@@ -325,6 +448,7 @@ def main() -> int:
     # Den hämtade natt.py kan vara nyare än den här vakten; den körs i en egen process.
     set_status(tag, "pending", "testriggen provar releasen")
     t0 = time.time()
+    stamp = time.strftime("%Y%m%d-%H%M%S")
     outcome, tested, text, natt_dir = run_natt(tag, cfg, tests)
     minutes = round((time.time() - t0) / 60)
     say(f"  {outcome}: {text}")
@@ -346,6 +470,13 @@ def main() -> int:
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
 
     gave_up = not tested and entry["forsok"] >= MAX_ATTEMPTS
+    if tested:
+        try:
+            attach(tag, entry, natt_dir, run_dirs(natt_dir, stamp, tag), prev, cfg["ntfy"])
+            say(f"  rapporten ligger på releasen {tag}")
+        except (subprocess.CalledProcessError, OSError) as e:
+            say(f"  kunde inte lägga rapporten på releasen: "
+                f"{(getattr(e, 'stderr', '') or str(e)).strip()[:200]}")
     if tested or gave_up:
         set_status(tag, "success" if outcome == "success" else
                    "failure" if outcome == "failure" else "error", text)
