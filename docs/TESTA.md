@@ -184,8 +184,8 @@ riktiga. Exemplet med påhittad historik ligger i
 
 | När | Kommando | Tid | Vad det visar |
 |---|---|---|---|
-| Varje rc | `uv run pytest -m "smoke or boot or render"` | ~12 min | Lampan startar, ritar alla lägen, och bildrutorna stämmer med referenserna. Uppstartstiderna mäts. |
-| Före rc → stabil | `uv run pytest -m "not slow"` och sedan `uv run pytest -m "slow or ota or replay"` | 1–2 h | Stress, felinjektion, strömavbrott, alla inspelade matcher och OTA från 1.8.0. |
+| Medan du bygger | `uv run pytest -m "smoke or boot or render"` | ~12 min | Lampan startar, ritar alla lägen, och bildrutorna stämmer med referenserna. Uppstartstiderna mäts. |
+| Varje rc | Riggdatorn, av sig själv: hela sviten (`natt.py -m ""`) | ~2 h | Stress, felinjektion, strömavbrott, svackor under uppstarten, alla inspelade matcher och OTA. Statusen `testrigg` på taggen ska vara grön innan rc:n blir stabil. |
 | Före stabil | `uv run python soak.py --timmar 72 --plugg-var 6 --match-var 8 --webb-var 1` | 3 dygn | Heap, stack och omstarter över tid. |
 | Efter rc-taggen | Betalamporna, telemetrin | dagar | Det bänken inte har: andra nätverk, andra nätdelar, andra hem. |
 
@@ -342,7 +342,9 @@ lampan frisk.
 
 En egen dator med lampan inkopplad kan prova varje ny pre-release själv.
 `vakt.py` frågar GitHub var femtonde minut efter den senaste pre-releasen,
-hämtar testriggen, kör `natt.py` mot releasen och svarar på två sätt:
+hämtar testriggen, kör **hela sviten** med `natt.py` mot releasen —
+långsamma tester och OTA-testerna med, `[vakt] markorer = ""` — och svarar
+på två sätt:
 
 - **Statusen `testrigg`** på taggens commit på GitHub: pending medan den kör,
   sedan success eller failure med en rad om vad som hände. Kolla att den är

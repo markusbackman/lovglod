@@ -68,7 +68,9 @@ def settings() -> dict:
     return {
         "gren": v.get("gren", "main"),
         "usb": v.get("usb", True),
-        "markorer": v.get("markorer", "not ota and not slow"),
+        # Tomt = hela sviten, långsamma tester och OTA med: varje rc ska
+        # klara allt innan den blir stabil.
+        "markorer": v.get("markorer", ""),
         "pytest": list(v.get("pytest", [])),
         "ntfy": v.get("ntfy", ""),
     }

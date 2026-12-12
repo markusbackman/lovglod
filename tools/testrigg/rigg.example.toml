@@ -48,8 +48,10 @@ gren = "main"
 # true = firmware skrivs över USB (esptool). false = över OTA, som lamporna
 # gör det — kräver att lampan når datorn på [ota] port.
 usb = true
-# pytest -m. OTA-testerna startar en egen server och går inte ihop med natt.py.
-markorer = "not ota and not slow"
+# pytest -m. Tomt = hela sviten, långsamma tester och OTA med (ett par timmar).
+# Med usb = true eller en tcp://-port har natt.py ingen egen OTA-server, så
+# OTA-testerna går. Med usb = false och kabel: "not ota".
+markorer = ""
 # Extra argument till pytest, t.ex. ["--cykler", "3"].
 pytest = []
 # Ämnet på ntfy.sh som får en push-notis efter varje körning. Tomt = ingen notis.

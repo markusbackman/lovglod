@@ -187,7 +187,8 @@ def main() -> int:
     ap.add_argument("versioner", nargs="+", help="releasetaggar i körordning, t.ex. v1.8.0 v1.9.0-rc1")
     ap.add_argument("-m", dest="markers", default="not ota",
                     help='pytest -m (standard "not ota": allt som lampan klarar, OTA-testerna '
-                         "krockar med nattens egen OTA-server)")
+                         'krockar med nattens egen OTA-server; med --usb eller --github går '
+                         'hela sviten med -m "")')
     ap.add_argument("--port", default=None)
     ap.add_argument("--rigg", default=None)
     ap.add_argument("--behall-kallan", action="store_true",
@@ -207,9 +208,6 @@ def main() -> int:
                     help="efter --: skickas vidare till pytest, t.ex. -- --cykler 5")
     args = ap.parse_args()
     extra = [a for a in args.pytest_args if a != "--"]
-    if "ota" in re.findall(r"\b\w+\b", args.markers.replace("not ota", "")):
-        print("OTA-testerna startar en egen server på samma port — välj bort dem med -m.")
-        return 2
     if not shutil.which("gh"):
         print("gh saknas. brew install gh && gh auth login")
         return 2
@@ -222,6 +220,15 @@ def main() -> int:
         if args.usb:
             print("Porten är tcp:// — installerar från GitHub i stället för över USB.")
         args.usb, args.github = False, True
+    # Bara nattens egen OTA-server krockar med OTA-testernas: installeras
+    # releasen över USB eller från GitHub går hela sviten, OTA-testerna med.
+    if not (args.usb or args.github):
+        if "ota" in re.findall(r"\b\w+\b", args.markers.replace("not ota", "")):
+            print("OTA-testerna startar en egen server på samma port — välj bort dem med -m,\n"
+                  "eller installera med --usb eller --github.")
+            return 2
+        if "not ota" not in args.markers:
+            args.markers = f"({args.markers}) and not ota" if args.markers.strip() else "not ota"
     out = RESULTS / f"natt-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True)
     log = open(out / "natt.log", "a", encoding="utf-8")
