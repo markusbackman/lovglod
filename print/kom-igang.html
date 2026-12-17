@@ -8,7 +8,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Antonio:wght@700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   /* A6-kort (105 × 148 mm), fram- och baksida. Skriv ut i 100 %, dubbelsidigt, vänd på kortsidan.
-     Färgerna går ut i kant: skriv ut utan marginaler, eller på större ark och skär till. */
+     Färgerna går ut i kant: skriv ut utan marginaler, eller på större ark och skär till.
+     Svartvit utgåva: öppna kom-igang.html?bw. Vit botten, svarta linjer, och färgerna
+     står i klartext i ljusspråket i stället för som prickar. */
   @page { size: 105mm 148mm; margin: 0; }
   :root {
     --green: #124734;        /* primary-base */
@@ -98,7 +100,39 @@
   .back-foot .url span { color: var(--gold); }
   .back-foot .sign { display: flex; align-items: center; gap: 2mm; font-family: var(--display); font-weight: 700; font-size: 9.5pt; text-transform: uppercase; text-align: right; line-height: 1.05; }
   .back-foot .sign img { width: 10mm; height: 10mm; }
+  /* ---------- Svartvit utgåva (?bw) ----------
+     För svartvita skrivare: inga fyllda ytor, all information bär även utan färg. */
+  .bw-only { display: none; }
+  html.bw .bw-only { display: block; }
+  html.bw .color-only { display: none; }
+  html.bw { --line: #b0b0b0; }
+  html.bw .kicker, html.bw .needs .kicker { color: var(--ink); }
+  html.bw .heading::before, html.bw .on-dark .heading::before { background: var(--ink); }
+  html.bw code { background: none; border: .2mm solid var(--muted); padding: 0 .7mm; }
+  html.bw .hero { background: #fff; color: var(--ink); padding-top: 5.5mm; }
+  html.bw .hero::before { display: none; }
+  html.bw .hero p { color: var(--ink-2); }
+  html.bw .hero .lamp { filter: grayscale(1) contrast(1.1); }
+  html.bw .needs { background: #fff; color: var(--ink); border-top: .5mm solid var(--ink); border-bottom: .35mm solid var(--ink); }
+  html.bw .needs div { color: var(--ink-2); }
+  html.bw .needs strong { color: var(--ink); }
+  html.bw .steps li, html.bw .steps .n { border-color: var(--ink); color: var(--ink); }
+  html.bw .steps .dot { display: none; }
+  html.bw .front-foot { background: #fff; color: var(--ink); border-top: .5mm solid var(--ink); }
+  html.bw .front-foot span:last-child { color: var(--ink); }
+  html.bw .back-head { background: #fff; color: var(--ink); border-bottom: .5mm solid var(--ink); }
+  html.bw .legend li { grid-template-columns: 8.2mm 21.6mm 1fr; column-gap: 1.4mm; }
+  html.bw .legend .dot { width: auto; height: auto; border-radius: .6mm; background: none; border: .25mm solid var(--ink);
+    font-size: 5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; line-height: 1; padding: .55mm 0 .45mm; text-align: center; color: var(--ink); }
+  html.bw .legend .g::before { content: "Grön"; }
+  html.bw .legend .y::before { content: "Gul"; }
+  html.bw .legend .o::before { content: "Orange"; }
+  html.bw .legend .r::before { content: "Röd"; }
+  html.bw .back-foot { background: #fff; color: var(--ink); border-top: .5mm solid var(--ink); padding-top: 2.8mm; padding-bottom: 3.4mm; }
+  html.bw .back-foot .url small { color: var(--muted); }
+  html.bw .back-foot .url span { color: var(--muted); }
 </style>
+<script>if (/[?&]bw\b/.test(location.search) || location.hash === "#bw") document.documentElement.classList.add("bw");</script>
 </head>
 <body>
 
@@ -108,7 +142,8 @@
     <div class="text">
       <div class="kicker">Kom igång på två minuter</div>
       <h1>Välkommen till</h1>
-      <img class="wordmark" src="assets/logo-dark.svg" alt="LövGlöd">
+      <img class="wordmark color-only" src="assets/logo-dark.svg" alt="LövGlöd">
+      <img class="wordmark bw-only" src="assets/logo-light.svg" alt="LövGlöd">
       <p>Glöden från läktaren, hemma hos dig.</p>
     </div>
     <img class="lamp" src="assets/hero.webp" alt="">
@@ -152,9 +187,9 @@
   <ul class="legend">
     <li><span class="dot y"></span><b>Lugn gul glöd</b><span>Allt är som det ska. Väntar på nästa match.</span></li>
     <li><span class="dot g"></span><b>Gröna kometer</b><span>Vi vann senast! Lyser fram till nästa match.</span></li>
-    <li><span class="dot y"></span><b>Läktaren fylls</b><span>Matchdag. Det mörka är tiden kvar till nedsläpp.</span></li>
+    <li><span class="dot y"></span><b>Läktaren fylls</b><span>Matchdag. Det mörka är tiden till nedsläpp.</span></li>
     <li><span class="dot o"></span><b>Orange glöd</b><span>Match pågår.</span></li>
-    <li><span class="dot y"></span><b>Fyrverkeri</b><span><b>MÅL!</b> Kan fördröjas till tv:n, se nedan.</span></li>
+    <li><span class="dot y"></span><b>Fyrverkeri</b><span><b>MÅL!</b> Väntar in tv:n, se nedan.</span></li>
     <li><span class="dot y"></span><b>Gul stapel fylls</b><span>Uppdaterar sig själv. Dra inte ur sladden.</span></li>
     <li><span class="dot g"></span><b>Grön puls</b><span>Behöver WiFi. Följ stegen på framsidan.</span></li>
     <li><span class="dot r"></span><b>Röd puls</b><span>Når inte ditt WiFi. Försöker igen var 5:e minut.</span></li>
@@ -163,9 +198,9 @@
 
   <div class="tips">
     <h3 class="heading">Bra att veta</h3>
-    <p><b>Målet kommer före tv:n?</b>Öka <em>Fördröjning på mål</em> på statussidan. Standard är 0 s.</p>
+    <p><b>Målet syns före eller efter tv:n?</b>Höj eller sänk <em>Tv-fördröjning</em> på statussidan. Standard 35 s.</p>
     <p><b>Startar lampan om vid mål?</b>Laddaren orkar inte med fyrverkeriet. Byt till en starkare, minst 15 W.</p>
-    <p><b>Nytt WiFi eller ny router?</b>Lampan pulserar rött. Anslut till <code>LövGlöd-Setup-XXXX</code> igen och välj det nya nätet.</p>
+    <p><b>Nytt WiFi eller ny router?</b>Lampan pulserar rött. Anslut till <code>LövGlöd-Setup-XXXX</code> igen.</p>
   </div>
 
   <footer class="back-foot">
