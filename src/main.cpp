@@ -138,9 +138,38 @@ static int8_t   gDemoIdx   = -1;     // -1 = demoläget av
 static uint32_t gDemoTick  = 0;
 static uint8_t  gDemoPct   = 0;
 static uint32_t gDemoSince = 0;      // senaste tangent — se DEMO_TIMEOUT_MS
+static bool     gPortalRetry = false; // portalen startades för att sparat WiFi inte svarade
+
+// ── Rundturen ───────────────────────────────────────────────────────────────
+// Provkörningen före leverans: alla lägen i tur och ordning, med mål och suck
+// ovanpå, om och om igen. Tangent z, och knappen överst på /ljus — som nås
+// från setup-portalen också, så att en lampa kan provköras utan att komma på
+// något WiFi. Varje läge får stå tillräckligt länge för att ett hack, en död
+// diod eller en färg som saknas ska hinna synas, inte längre.
+struct TourStep {
+    char     key;        // läget, som i kDemo
+    uint8_t  seconds;    // hur länge det står
+    char     overlay;    // g, b eller s ovanpå, 0 = inget
+    uint8_t  overlayAt;  // sekunder in i läget
+};
+static const TourStep kTour[] = {
+    {'1',  6}, {'2',  8}, {'3',  8}, {'4',  8}, {'5', 12}, {'9', 12}, {'0',  8},
+    {'6', 15, 's', 7}, {'7', 15}, {'v', 15},
+    {'8', 20, 'g', 4}, {'h', 15}, {'l', 15}, {'u', 30, 'b', 4},
+    {'p', 20}, {'o', 15}, {'c', 25}, {'n', 30},
+    {'a', 12}, {'m', 12}, {'j', 15}, {'k', 15}, {'y', 15},
+    {'t', 95},           // 75 s nedräkning, tolvslaget och en stund fyrverkeri
+};
+static const uint8_t kTourCount = sizeof(kTour) / sizeof(kTour[0]);
+
+static int8_t   gTourIdx     = -1;   // -1 = rundturen av
+static uint32_t gTourStepAt  = 0;
+static bool     gTourOverlay = false; // stegets mål/suck redan spelat
+static uint16_t gTourLaps    = 0;     // varv som gått runt hela vägen
 
 static void demoList() {
     Logg.println("[demo] animationer — tangent visar, g = mål, b = stort mål, s = suck, x = normalt");
+    Logg.println("       z  rundtur: alla lägen i tur och ordning, om och om igen");
     for (uint8_t i = 0; i < kDemoCount; i++)
         Logg.printf("       %c  %s\n", kDemo[i].key, kDemo[i].name);
 }
@@ -171,12 +200,37 @@ static void demoSelect(int8_t idx) {
     Leds::setHoliday(kDemo[idx].holiday, kDemo[idx].holidayMs);
     demoMood(kDemo[idx]);
     Leds::lockMode(kDemo[idx].mode);
-    status.demo  = kDemo[idx].name;
-    status.state = String("Demo — ") + kDemo[idx].name;
+    status.demo = kDemo[idx].name;
+    if (gTourIdx >= 0)
+        status.demo = String("Rundtur, ") + (gTourIdx + 1) + " av " + kTourCount +
+                      (gTourLaps ? String(String(" (varv ") + (gTourLaps + 1) + ")") : String()) +
+                      " — " + kDemo[idx].name;
+    status.state = String("Demo — ") + status.demo;
     Logg.printf("[demo] %c — %s\n", kDemo[idx].key, kDemo[idx].name);
 }
 
+static int8_t demoIndex(char key) {
+    for (uint8_t i = 0; i < kDemoCount; i++)
+        if (kDemo[i].key == key) return i;
+    return -1;
+}
+
+static void tourStep(int8_t step) {
+    if (step >= (int8_t)kTourCount) { step = 0; gTourLaps++; }
+    gTourIdx     = step;
+    gTourStepAt  = millis();
+    gTourOverlay = false;
+    demoSelect(demoIndex(kTour[step].key));
+}
+
+static void tourStart() {
+    gTourLaps = 0;
+    Logg.printf("[demo] rundtur — %u lägen i tur och ordning, x avslutar\n", kTourCount);
+    tourStep(0);
+}
+
 static void demoOff() {
+    gTourIdx = -1;
     if (gDemoIdx < 0) return;
     gDemoIdx = -1;
     status.demo = "";
@@ -184,6 +238,12 @@ static void demoOff() {
     Leds::setIdle(settings.idleFx, settings.idleCycle, settings.idleSet, settings.idleDwellMin);
     Leds::setHoliday(HOLIDAY_NONE);      // loop() räknar fram dagens igen nästa varv
     Leds::unlockMode();
+    // Online sätter loopen tillbaka läget själv varje varv. Portalen gör det
+    // inte — där skulle listen bli stående på demons sista läge.
+    if (gState == AppState::Portal) {
+        Leds::setMode(gPortalRetry ? LED_PORTAL_RETRY : LED_PORTAL);
+        status.state = gPortalRetry ? "WiFi svarar inte" : "Setup-läge";
+    }
     Logg.println("[demo] av — normal drift igen");
 }
 
@@ -193,12 +253,33 @@ static void demoLoop() {
     if (gDemoIdx < 0) return;
     const LedMode m = kDemo[gDemoIdx].mode;
 
+    // Rundturen i setup-läget, utan sparat WiFi, får gå tills någon stoppar
+    // den: lampan har ingen match att missa och inget nät att prova igen, och
+    // en provkörning ska kunna stå en hel kväll.
+    if (gTourIdx >= 0 && gState == AppState::Portal && !settings.hasWifi())
+        gDemoSince = millis();
+
     // En lampa i någons vardagsrum får inte bli stående i demoläget för att
     // ingen tryckte "Normal drift" — då missar den nästa match.
     if (millis() - gDemoSince > DEMO_TIMEOUT_MS) {
         Logg.println("[demo] tio minuter utan tangent — tillbaka till normal drift");
         demoOff();
         return;
+    }
+
+    if (gTourIdx >= 0) {
+        const TourStep &st = kTour[gTourIdx];
+        const uint32_t in = millis() - gTourStepAt;
+        if (in >= st.seconds * 1000UL) {
+            tourStep(gTourIdx + 1);
+            return;
+        }
+        if (st.overlay && !gTourOverlay && in >= st.overlayAt * 1000UL) {
+            gTourOverlay = true;
+            if (st.overlay == 'g')      Leds::triggerGoal();
+            else if (st.overlay == 'b') Leds::triggerGoal(0, 255);
+            else if (st.overlay == 's') Leds::sigh();
+        }
     }
 
     if (m == LED_BOOT && millis() - gDemoTick > BOOT_FILL_MS + BOOT_HOLD_MS + 600) {
@@ -343,6 +424,9 @@ static bool demoKey(char c) {
         case 'x':
             demoOff();
             return true;
+        case 'z':
+            tourStart();
+            return true;
         case 'g':
             Logg.println("[demo] MÅL!");
             Leds::triggerGoal();
@@ -356,9 +440,11 @@ static bool demoKey(char c) {
             Leds::sigh();
             return true;
     }
-    for (uint8_t i = 0; i < kDemoCount; i++)
-        if (kDemo[i].key == c) { demoSelect(i); return true; }
-    return false;
+    const int8_t i = demoIndex(c);
+    if (i < 0) return false;
+    gTourIdx = -1;                       // ett eget val avbryter rundturen
+    demoSelect(i);
+    return true;
 }
 
 static void handleSerialKey(char c);
@@ -1243,6 +1329,7 @@ static void enterPortal(bool credentialsFailed) {
 
     // Samma skäl som i beginConnect(): softAP() startar radion, och listen står
     // kvar fulltänd från uppstartsflödet när den gör det.
+    gPortalRetry = credentialsFailed;
     Leds::setMode(credentialsFailed ? LED_PORTAL_RETRY : LED_PORTAL);
     Leds::blank();
 
@@ -1528,7 +1615,12 @@ void loop() {
     demoLoop();
 
     // Demoläget äger listen helt — inga hämtningar, inga lägesbyten bakom ryggen.
-    if (gDemoIdx >= 0) return;
+    // Utom när någon sparar sitt WiFi i portalen mitt i en provkörning: då är
+    // det anslutningen hen väntar på.
+    if (gDemoIdx >= 0) {
+        if (gState == AppState::Portal && Portal::credentialsSubmitted()) demoOff();
+        else return;
+    }
 
     switch (gState) {
         case AppState::Connecting:

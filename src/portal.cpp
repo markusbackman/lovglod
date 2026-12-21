@@ -103,8 +103,15 @@ String head(const char *title, const char *eyebrow, const String &heading,
                  "<link rel=icon href=/icon.svg>"
                  "<link rel=stylesheet href='/style.css?" FW_VERSION "'><title>");
     h += title;
-    h += F("</title></head><body><header class=bar><div class=in>"
-           "<img src=/logo.svg alt='LövGlöd'><small>");
+    h += F("</title></head><body><header class=bar><div class=in><img src=/logo.svg alt='LövGlöd'");
+    // Den dolda vägen till provkörningen i setup-portalen: fem tryck på loggan
+    // inom två sekunder öppnar /ljus. Montören ska kunna se varje animation på
+    // en lampa som aldrig varit på något WiFi; kunden som packar upp den ska
+    // bara se WiFi-formuläret.
+    if (gApMode)
+        h += F(" onclick=\"var w=window;w.n=(w.n||0)+1;clearTimeout(w.t);"
+               "w.t=setTimeout(function(){w.n=0},2000);if(w.n>=5)location='/ljus'\"");
+    h += F("><small>");
     h += gApMode ? F("Setup") : F("Admin");
     h += F("</small></div></header><section class=hero><div class=in><p class=eye>");
     h += eyebrow;
@@ -764,14 +771,27 @@ const DemoButton kLightOverlays[] = {
     {'s', "Motståndarmål — suck"},
 };
 
+// Nås i båda lägena. I setup-portalen finns ingen länk hit — fem tryck på
+// loggan, se head() — men sidan är densamma: provkörningen före leverans.
 void handleLight() {
-    if (stationOnly()) return;
-    String p = head("LövGlöd — Testa ljuset", "Admin", F("Testa ljuset"),
+    String p = head("LövGlöd — Testa ljuset", gApMode ? "Setup · för montören" : "Admin",
+                    F("Testa ljuset"),
                     status.demo.length() ? "Visar: <b>" + htmlEscape(status.demo) + "</b>"
-                                         : String(F("Normal drift")));
+                                         : String(gApMode ? F("Setup-läge") : F("Normal drift")));
+    p += F("<h2>Provkörning</h2><div class=card><p class=note>Alla lägen i tur och "
+           "ordning, med mål och suck ovanpå, drygt sju minuter per varv och "
+           "sedan från början. Titta efter hack, dioder som släcks eller färger "
+           "som saknas.");
+    if (gApMode && !settings.hasWifi())
+        p += F(" Går tills du stoppar den, eller drar ur sladden.");
+    else
+        p += F(" Slutar av sig själv efter tio minuter.");
+    p += F("</p><form method=POST action=/ljus><input type=hidden name=k value=z>"
+           "<button type=submit>Starta rundturen</button></form></div>");
     p += F("<h2>Lägen</h2><div class=card><p class=note>Låser listen i läget tills "
-           "du väljer ett annat, trycker Normal drift eller tio minuter gått. "
-           "Under tiden hämtar lampan ingen matchdata.</p>");
+           "du väljer ett annat, trycker ");
+    p += gApMode ? F("Tillbaka till setup") : F("Normal drift");
+    p += F(" eller tio minuter gått. Under tiden hämtar lampan ingen matchdata.</p>");
     auto button = [&](const DemoButton &b) {
         p += "<form method=POST action=/ljus><input type=hidden name=k value='";
         p += b.key;
@@ -785,14 +805,14 @@ void handleLight() {
            "avgörande mål. Sucken syns över de lugna lägena.</p>");
     for (const DemoButton &b : kLightOverlays) button(b);
     p += F("</div><form method=POST action=/ljus><input type=hidden name=k value=x>"
-           "<button type=submit>Normal drift</button></form>"
-           "<a class=back href=/>← Tillbaka</a>");
+           "<button type=submit>");
+    p += gApMode ? F("Tillbaka till setup") : F("Normal drift");
+    p += F("</button></form><a class=back href=/>← Tillbaka</a>");
     p += FPSTR(PAGE_END);
     server.send(200, "text/html; charset=utf-8", p);
 }
 
 void handleLightPost() {
-    if (stationOnly()) return;
     const String k = server.arg("k");
     if (k.length() == 1) gDemoKey = k[0];
     server.sendHeader("Location", "/ljus");

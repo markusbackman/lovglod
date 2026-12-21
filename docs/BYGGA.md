@@ -31,7 +31,9 @@ pio device monitor      # seriell logg, 115200 baud
 I seriemonitorn styr en bokstav lampan: `i` status, `n` nätverkstest,
 `w` glöm WiFi, `r` starta om. `d` listar matchljusets demolägen, med en tangent
 var — samma som knapparna på `/ljus` — och `x` avslutar demoläget. `g`, `b` och
-`s` spelar ett vanligt mål, ett avgörande mål och en suck.
+`s` spelar ett vanligt mål, ett avgörande mål och en suck. `z` startar
+rundturen: alla lägen i tur och ordning, om och om igen (se
+[provkörningen](INSTALLERA.md#första-start--setup-portalen)).
 
 Lokala byggen får versionen `1.0.0-dev`, se
 [Versionshantering](#versionshantering).

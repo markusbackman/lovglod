@@ -127,7 +127,23 @@ Setup sker i två steg, av två olika personer.
 3. Portalen visar bara listvalet: välj **WS2812B**, **SK6812 RGBW** eller **APA102** och antal
    dioder, tryck *Spara list*. Inget WiFi behövs. Pulsen flyttar direkt till
    den valda listen — syns den inte är valet fel.
-4. Dra ur strömmen och lämna ut lampan.
+4. Provkör ljuset, se nedan.
+5. Dra ur strömmen och lämna ut lampan.
+
+**Provkörningen — fortfarande utan WiFi.** Tryck **fem gånger snabbt på
+LövGlöd-loggan** i portalens gröna list överst (eller gå till
+`http://192.168.4.1/ljus`). Det öppnar *Testa ljuset*, samma sida som på
+statussidan. Det finns ingen länk dit, så kunden ser den inte.
+
+*Starta rundturen* spelar alla lägen i tur och ordning — uppstart, portalen,
+stapellägena, glöden, matchljuset med mål och suck ovanpå, paus, övertid,
+segerdans, matchdagen, intåget och helgljusen — på drygt sju minuter, och börjar
+sedan om. Titta efter hack i rörelsen, dioder som blinkar eller släcks, och en
+färg som saknas längs en del av listen: det är hårdvaran, inte firmwaren. I
+setup-läget utan sparat WiFi går rundturen tills du trycker *Tillbaka till
+setup* eller drar ur sladden, så den kan stå och gå en hel kväll. Lägena går
+också att välja ett och ett. Sparar någon ett WiFi under tiden avbryts
+provkörningen och lampan ansluter.
 
 Listvalet ligger i NVS och överlever omstart, OTA och "Glöm WiFi". Ändra det i
 efterhand på `http://192.168.4.1/strip` i portalen, eller via *Felsökning* på
