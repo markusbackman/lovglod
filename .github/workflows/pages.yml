@@ -34,3 +34,17 @@ jobs:
 
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      # Säger till Bing och andra sökmotorer i IndexNow att sidorna ändrats.
+      # Google är inte med där och läser site/sitemap.xml via Search Console.
+      # Nyckeln är publik: den ligger på webbplatsen och visar att den är vår.
+      - name: Meddela sökmotorerna
+        continue-on-error: true
+        run: |
+          bas='https://markusbackman.github.io/lovglod/'
+          nyckel='6f0d2b7ce94a4c1f8a35d1e07b92c684'
+          grep -o '<loc>[^<]*' site/sitemap.xml | sed 's/<loc>//' \
+            | jq -Rn --arg bas "$bas" --arg nyckel "$nyckel" \
+              '{host: ($bas | split("/")[2]), key: $nyckel, keyLocation: ($bas + $nyckel + ".txt"), urlList: [inputs]}' \
+            | curl -sS --fail-with-body --max-time 30 -H 'Content-Type: application/json; charset=utf-8' \
+              --data-binary @- https://api.indexnow.org/indexnow

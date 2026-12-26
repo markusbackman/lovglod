@@ -5,6 +5,8 @@ måndag, vaknar när pucken släpps och exploderar när Björklöven gör mål.
 
 ![LövGlöd — Björklövens löv i ljus](site/assets/hero.webp)
 
+**[Se lampan och filmerna på webbplatsen](https://markusbackman.github.io/lovglod/)** · [Bygg din egen](https://markusbackman.github.io/lovglod/skriv-ut.html) · [Kom igång](https://markusbackman.github.io/lovglod/anvand.html)
+
 LövGlöd är en 3D-utskriven lampa i form av Björklövens löv, 25 cm hög, med en
 ESP32 och en adresserbar LED-list bakom klubbmärkets gula band. Den läser
 spelschemat och live-ställningen direkt från SHL och visar matchen i ljus. Du
