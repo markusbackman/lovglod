@@ -90,6 +90,12 @@ hemlighet om servern kräver inloggning. Saknas `NTFY_TOPIC` går signalen som
 mejl i stället, om veckobrevet är inställt. En lampa som fabriksåterställts får
 nytt ID och räknas alltså som ny.
 
+Nyckeln lamporna skickar är publik, så det finns tak för hela flottan (utan
+att läsa IP:n): högst 20 nya lamp-ID per timme tas emot, resten får 429 och
+lampan försöker igen om 30 minuter. Högst 10 signaler om nya lampor per dygn;
+den elfte blir en sammanfattning, sedan är det tyst tills takten gått ner.
+Gränserna står överst i `src/index.js`.
+
 ## Veckobrevet
 
 Varje måndag morgon (05:41 UTC) kommer ett mejl om veckan som gått: hur många

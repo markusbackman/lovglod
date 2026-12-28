@@ -39,6 +39,22 @@ jobs:
           path: .pio/build/esp32dev/firmware.bin
           retention-days: 14
 
+  # Release-jobbet signerar firmware; kontrollera det utan att köra det.
+  release-workflow:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Testa release.yml
+        run: |
+          pip install "pytest==9.2.0" "pyyaml==6.0.5"
+          pytest tools/test_release_workflow.py
+
   telemetri:
     runs-on: ubuntu-latest
     defaults:

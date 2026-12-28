@@ -33,10 +33,15 @@ class Web:
         self.retries = retries
 
     def call(self, path: str, body: bytes | None = None, ctype: str = "",
-             timeout: float | None = None) -> tuple[int, str]:
+             timeout: float | None = None,
+             headers: dict | None = None) -> tuple[int, str]:
+        """headers: extra huvuden, t.ex. Origin eller Host som en annan
+        webbplats skulle ha skickat."""
+        hdrs = dict(headers or {})
+        if ctype:
+            hdrs["Content-Type"] = ctype
         for attempt in range(self.retries + 1):
-            req = Request(self.base + path, data=body,
-                          headers={"Content-Type": ctype} if ctype else {})
+            req = Request(self.base + path, data=body, headers=hdrs)
             try:
                 with _OPENER.open(req, timeout=timeout or self.timeout) as r:
                     return r.status, r.read().decode("utf-8", "replace")

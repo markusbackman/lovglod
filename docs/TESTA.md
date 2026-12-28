@@ -213,7 +213,10 @@ adress ska bära firmwareversionen, annars visar en uppdaterad lampa förra
 versionens cachade CSS. Okända adresser och setup-portalens `/setup` och
 `/save` ska svara 404 i stationsläget. Till sist skickas båda
 inställningsformulären på statussidan tillbaka precis som sidan fyllt i dem:
-inget fält och ingen inställning i `#settings` får ändras. Mätvärdet
+inget fält och ingen inställning i `#settings` får ändras. En annan webbplats
+får inte styra lampan: POST med främmande `Origin`/`Referer` och anrop under
+en annan domän i `Host` (DNS-rebinding) ska svara 403 utan att något ändras.
+Samma skydd prövas utan lampa i `test_portalskydd.py`, som körs med `--sim`. Mätvärdet
 `nat.portal_byte` är vad ett första besök på statussidan hämtar över nätet.
 
 Setup-portalen i AP-läget täcks inte: riggen skulle behöva koppla upp sig mot

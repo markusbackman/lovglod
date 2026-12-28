@@ -9,6 +9,7 @@
 #include "telemetry.h"
 #include "leds.h"
 #include "web_assets.h"   // web/, gzippat av tools/web_assets.py
+#include "request_guard.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
@@ -209,6 +210,43 @@ bool apOnly() {
     return true;
 }
 
+// En främmande webbsida i ägarens webbläsare når lampan på lovglod.local eller
+// LAN-IP:n. Två vägar stängs här, för varje rutt:
+//  - DNS-rebinding: angriparens domän pekas om till lampan och sidan läser och
+//    postar som om den vore samma webbplats. Host bär då angriparens namn.
+//    Bara i stationsläget — i setup-portalen svarar DNS:en på alla namn och
+//    telefonens captive-fönster frågar efter sina egna kontroll-URL:er.
+//  - CSRF: ett dolt formulär på en annan webbplats postar hit. Webbläsaren
+//    märker sådana POST med Origin (eller Referer) för den andra webbplatsen.
+// Verktyg utan webbläsare (testriggen, mockservern) skickar ingetdera.
+const char *const kGuardHeaders[] = {"Origin", "Referer"};
+
+bool requestAllowed() {
+    const std::string host = server.hostHeader().c_str();
+    if (!gApMode &&
+        !RequestGuard::hostAllowed(host, WiFi.localIP().toString().c_str(), DEVICE_HOSTNAME)) {
+        Logg.printf("[portal] Avvisad: Host %s\n", host.c_str());
+        server.send(403, "text/plain", "403");
+        return false;
+    }
+    if (server.method() == HTTP_GET || server.method() == HTTP_HEAD) return true;
+    if (!RequestGuard::sameOrigin(host, server.header("Origin").c_str(),
+                                  server.header("Referer").c_str())) {
+        Logg.printf("[portal] Avvisad: %s från %s\n", server.uri().c_str(),
+                    (server.hasHeader("Origin") ? server.header("Origin")
+                                                : server.header("Referer")).c_str());
+        server.send(403, "text/plain", "403");
+        return false;
+    }
+    return true;
+}
+
+void route(const char *path, HTTPMethod method, void (*handler)()) {
+    server.on(path, method, [handler] {
+        if (requestAllowed()) handler();
+    });
+}
+
 // Listval och antal dioder. Samma fält i setup-formuläret och på statussidan.
 // Så länge ingen list är vald finns ett tomt förval, och required gör att
 // setup inte går att skicka utan att man tagit ställning.
@@ -326,6 +364,8 @@ void handleSetup() {
 }
 
 void handleSave() {
+    // Bara setup-portalen byter WiFi. Online gör "Glöm WiFi" samma sak i två steg.
+    if (apOnly()) return;
     if (!server.hasArg("ssid")) { server.send(400, "text/plain", "ssid saknas"); return; }
     // Portalen visar inte WiFi-formuläret förrän listen är vald; det här fångar
     // en gammal cachad sida.
@@ -1008,11 +1048,13 @@ void handleCaptiveProbe() {
 void registerRoutes() {
     if (gRoutesRegistered) return;
     gRoutesRegistered = true;
+    server.collectHeaders(const_cast<const char **>(kGuardHeaders),
+                          sizeof(kGuardHeaders) / sizeof(kGuardHeaders[0]));
 
-    server.on("/", HTTP_GET, handleRoot);
-    server.on("/logo.svg", HTTP_GET, handleLogo);
-    server.on("/style.css", HTTP_GET, handleStyle);
-    server.on("/icon.svg", HTTP_GET, handleIcon);
+    route("/", HTTP_GET, handleRoot);
+    route("/logo.svg", HTTP_GET, handleLogo);
+    route("/style.css", HTTP_GET, handleStyle);
+    route("/icon.svg", HTTP_GET, handleIcon);
 
     for (const char *probe : {"/hotspot-detect.html",       // iOS/macOS
                               "/library/test/success.html",
@@ -1022,26 +1064,28 @@ void registerRoutes() {
                               "/connecttest.txt",
                               "/redirect",
                               "/canonical.html"})
-        server.on(probe, HTTP_GET, handleCaptiveProbe);
+        route(probe, HTTP_GET, handleCaptiveProbe);
 
-    server.on("/settings", HTTP_POST, handleSettings);
-    server.on("/debug",    HTTP_GET,  handleDebug);
-    server.on("/update",   HTTP_POST, handleUpdate);
-    server.on("/refresh",  HTTP_POST, handleRefresh);
-    server.on("/nettest",  HTTP_POST, handleNetTest);
-    server.on("/telemetri", HTTP_POST, handleTelemetrySend);
-    server.on("/testrigg", HTTP_POST, handleNetLog);
-    server.on("/push",     HTTP_POST, handlePush);
-    server.on("/ljus",     HTTP_GET,  handleLight);
-    server.on("/ljus",     HTTP_POST, handleLightPost);
+    route("/settings", HTTP_POST, handleSettings);
+    route("/debug",    HTTP_GET,  handleDebug);
+    route("/update",   HTTP_POST, handleUpdate);
+    route("/refresh",  HTTP_POST, handleRefresh);
+    route("/nettest",  HTTP_POST, handleNetTest);
+    route("/telemetri", HTTP_POST, handleTelemetrySend);
+    route("/testrigg", HTTP_POST, handleNetLog);
+    route("/push",     HTTP_POST, handlePush);
+    route("/ljus",     HTTP_GET,  handleLight);
+    route("/ljus",     HTTP_POST, handleLightPost);
 
     // Listvalet i båda lägena: i portalen före WiFi, på statussidan i efterhand.
-    server.on("/strip",  HTTP_GET,  handleStripPage);
-    server.on("/strip",  HTTP_POST, handleStripSave);
+    route("/strip",  HTTP_GET,  handleStripPage);
+    route("/strip",  HTTP_POST, handleStripSave);
 
-    server.on("/save",   HTTP_POST, handleSave);
-    server.on("/forget", HTTP_POST, handleForget);
-    server.onNotFound(handleNotFound);
+    route("/save",   HTTP_POST, handleSave);
+    route("/forget", HTTP_POST, handleForget);
+    server.onNotFound([] {
+        if (requestAllowed()) handleNotFound();
+    });
 }
 
 }  // namespace

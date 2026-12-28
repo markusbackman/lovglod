@@ -39,7 +39,10 @@ function rig(t) {
         },
         first: async () => statement.get(...args),
         all: () => ({ results: statement.all(...args) }),
-        run: () => ({ meta: { last_row_id: statement.run(...args).lastInsertRowid } }),
+        run: () => {
+          const { lastInsertRowid, changes } = statement.run(...args);
+          return { meta: { last_row_id: lastInsertRowid, changes } };
+        },
         execute: () => statement.columns().length ? prepared.all() : prepared.run(),
       };
       return prepared;

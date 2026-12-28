@@ -85,14 +85,29 @@ export async function newLamp(env, r, total) {
   ].filter(Boolean);
   const title = `Ny LövGlöd: ${name}`;
   const message = `${facts.join(" · ")}\nFlottan har nu ${total} ${total === 1 ? "lampa" : "lampor"}.`;
+  await signal(env, {
+    title, message, tags: ["bulb", "tada"],
+    html: `<p><strong>${esc(name)}</strong> har anslutit flottan.</p><p>${esc(facts.join(" · "))}<br>` +
+          `${esc(message.split("\n")[1])}</p>`,
+  });
+}
+
+// Skickas en gång när dygnets tak för signaler om nya lampor nås. Lamporna
+// syns ändå på översiktssidan och i veckobrevet.
+export async function manyNewLamps(env, limit, total) {
+  const title = "Många nya LövGlöd";
+  const message = `Fler än ${limit} nya lampor det senaste dygnet. Fler signaler om nya lampor ` +
+                  `pausas tills takten gått ner.\nFlottan har nu ${total} lampor.`;
+  await signal(env, {
+    title, message, tags: ["bulb", "warning"],
+    html: `<p>${esc(message.split("\n")[0])}</p><p>${esc(message.split("\n")[1])}</p>`,
+  });
+}
+
+async function signal(env, { title, message, tags, html }) {
   try {
-    if (await push(env, { title, message, tags: ["bulb", "tada"], priority: 4 })) return;
-    await mail(env, {
-      subject: title,
-      text: message,
-      html: `<p><strong>${esc(name)}</strong> har anslutit flottan.</p><p>${esc(facts.join(" · "))}<br>` +
-            `${esc(message.split("\n")[1])}</p>`,
-    });
+    if (await push(env, { title, message, tags, priority: 4 })) return;
+    await mail(env, { subject: title, text: message, html });
   } catch (e) {
     console.error("signal om ny lampa", e);
   }
