@@ -1,7 +1,9 @@
 # Driftstatistik — Cloudflare Worker
 
 Tar emot lampornas hälsorapporter (`src/telemetry.cpp` i firmwaren) och sparar
-dem i en D1-databas. Worker:n läser aldrig avsändarens IP-adress.
+dem i en D1-databas. Worker:n läser aldrig avsändarens IP-adress för
+lampornas rapporter och sparar den aldrig. Bara inloggningen och Bearer-anrop
+till admin-vägarna läser den, som nyckel när gissningar på `ADMIN_TOKEN` bromsas.
 
 ## Driftsätta första gången
 
@@ -11,7 +13,7 @@ npm install
 npx wrangler login
 npx wrangler d1 create lovglod-telemetri      # klistra in database_id i wrangler.toml
 npx wrangler d1 execute lovglod-telemetri --remote --file=schema.sql
-npx wrangler secret put ADMIN_TOKEN           # valfri lång sträng, för att läsa ut data
+openssl rand -hex 32 | npx wrangler secret put ADMIN_TOKEN   # minst 32 slumpade byte, för att läsa ut data
 npx wrangler deploy
 ```
 
@@ -31,7 +33,12 @@ byggs av värdnamnet och kan också sättas för sig; båda har `#ifndef`-skydd.
 `https://lovglod-telemetri.lovglod.workers.dev/` visar flottan: hur många
 lampor som finns, vilka som tystnat eller är värda en titt, versionerna, de
 senaste händelserna, och för varje lampa kurvor över WiFi-signal och minne.
-Logga in med `ADMIN_TOKEN`. Inloggningen sparas i en cookie i 90 dagar.
+Logga in med `ADMIN_TOKEN`. Inloggningen blir en session i 90 dagar: cookien
+bär ett slumpat ID, aldrig lösenordet, och **Logga ut** gör sessionen ogiltig.
+Inloggningar och Bearer-anrop är begränsade till fem i minuten per avsändare
+(`LOGIN_LIMIT` i `wrangler.toml`); fler får svar 429. Sidan själv använder
+sessionen och räknas inte. Byter du `ADMIN_TOKEN` blir alla gamla sessioner
+ogiltiga, och alla måste logga in igen.
 
 En lampa räknas som **tyst** efter två missade rapporter: 12 timmar för en
 lampa med utökad statistik, 48 timmar för en med bara grunden. **Titta** betyder onormala omstarter, brownout, krasch eller
@@ -50,6 +57,12 @@ Sidan ligger i `src/dashboard.html`. Så här provar du den lokalt:
 npx wrangler d1 execute lovglod-telemetri --local --file=schema.sql
 echo ADMIN_TOKEN=test > .dev.vars
 npx wrangler dev
+```
+
+Testerna (`test/`) körs i Workers-miljön med en lokal D1, och i CI:
+
+```sh
+npm test
 ```
 
 ## Signal om nya lampor
