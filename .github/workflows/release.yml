@@ -23,13 +23,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      # Alla actions i det här jobbet pinnas till commit-SHA (taggen i
+      # kommentaren): jobbet läser OTA_SIGNING_KEY, så en flyttad tagg hos en
+      # tredje part får inte kunna ändra vad som byggs och signeras.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Bestäm version
         id: ver
+        # Indata går in via env, aldrig som ${{ }} i skriptet: GitHub klistrar
+        # in uttrycket i skripttexten innan bash kör, så ett citattecken i
+        # versionen skulle bli kod som körs före kontrollen nedan.
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            V="${{ inputs.version }}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            V="$INPUT_VERSION"
           else
             V="${GITHUB_REF_NAME#v}"
           fi
@@ -44,21 +54,22 @@ jobs:
           echo "tag=v$V"    >> "$GITHUB_OUTPUT"
           echo "Bygger version $V"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
 
       - name: Cachea PlatformIO-verktygskedjan
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
           restore-keys: pio-${{ runner.os }}-
 
       - name: Installera PlatformIO
-        # esptool pinnas: v5 döpte om merge_bin till merge-bin och bytte
+        # Exakta versioner: jobbet signerar det som byggs. esptool stannar
+        # dessutom på 4.x — v5 döpte om merge_bin till merge-bin och bytte
         # standardvärden, så en oväntad major skulle knäcka bygget tyst.
-        run: pip install --upgrade platformio "esptool~=4.8"
+        run: pip install "platformio==6.2.0" "esptool==4.14.0"
 
       - name: Bygg firmware
         env:
@@ -69,13 +80,13 @@ jobs:
       - name: Paketera, signera och kontrollera
         env:
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+          V: ${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p dist
           cp .pio/build/esp32dev/firmware.bin dist/firmware.bin
 
-          V='${{ steps.ver.outputs.version }}'
-          TAG='${{ steps.ver.outputs.tag }}'
           SIZE=$(stat -c%s dist/firmware.bin)
           SHA=$(sha256sum dist/firmware.bin | cut -d' ' -f1)
 
@@ -146,7 +157,7 @@ jobs:
           cat > dist/firmware.json <<EOF
           {
             "version": "$V",
-            "url": "https://github.com/${{ github.repository }}/releases/download/$TAG/firmware.bin",
+            "url": "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/firmware.bin",
             "sha256": "$SHA",
             "size": $SIZE,
             "sig": "$SIG",

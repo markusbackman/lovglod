@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS lamps (
     last_seen   INTEGER NOT NULL,
     last_report INTEGER                    -- reports.id
 );
+-- Taket för nya lampor per timme och dygn räknar på first_seen, se index.js.
+CREATE INDEX IF NOT EXISTS lamps_first_seen ON lamps (first_seen);
 
 -- Varje hälsorapport. De vanligaste fälten har egna kolumner så att de går att
 -- fråga på; hela rapporten ligger kvar i body för det som tillkommer senare.
@@ -42,3 +44,13 @@ CREATE TABLE IF NOT EXISTS events (
     detail      TEXT
 );
 CREATE INDEX IF NOT EXISTS events_lamp ON events (lamp_id, at);
+
+-- Inloggningar på översiktssidan. id är HMAC-SHA-256 av sessions-ID:t i
+-- cookien med ADMIN_TOKEN som nyckel; själva ID:t sparas inte, och ett nytt
+-- ADMIN_TOKEN gör alla rader oanvändbara. Utloggning tar bort raden, natten
+-- rensar utgångna.
+CREATE TABLE IF NOT EXISTS sessions (
+    id          TEXT PRIMARY KEY,
+    created     INTEGER NOT NULL,
+    expires     INTEGER NOT NULL
+);

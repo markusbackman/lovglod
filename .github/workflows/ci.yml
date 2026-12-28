@@ -41,3 +41,42 @@ jobs:
           name: firmware-${{ github.sha }}
           path: .pio/build/esp32dev/firmware.bin
           retention-days: 14
+
+  # Release-jobbet signerar firmware; kontrollera det utan att köra det.
+  release-workflow:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Testa release.yml
+        run: |
+          pip install "pytest==9.2.0" "pyyaml==6.0.5"
+          pytest tools/test_release_workflow.py
+
+  telemetri:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/telemetri
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tools/telemetri/package-lock.json
+
+      - run: npm ci
+
+      - name: Testa
+        run: npm test
+
+      - name: Bygg Worker:n
+        run: npx wrangler deploy --dry-run --outdir dist
