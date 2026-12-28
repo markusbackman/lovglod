@@ -146,7 +146,7 @@ void build(JsonDocument &doc, bool full, bool support = false) {
         e["up"]   = gQueue[i].up;
         if (gQueue[i].detail.length()) e["detail"] = gQueue[i].detail;
     }
-    if (OfflineLog::hasData()) OfflineLog::toJson(doc["offline"].to<JsonObject>());
+    if (full && OfflineLog::hasData()) OfflineLog::toJson(doc["offline"].to<JsonObject>());
 }
 
 // Worker:n kan svara {"interval": sekunder, "enabled": false}. Båda gäller bara
@@ -250,7 +250,7 @@ bool send(bool full, bool support = false) {
     http.addHeader("X-LovGlod-Key", TELEMETRY_KEY);
     http.addHeader("User-Agent", "LovGlod/" FW_VERSION);
 
-    OfflineLog::noteFirstReport();
+    if (full) OfflineLog::noteFirstReport();
     String body;
     bool includedOffline;
     {
@@ -285,7 +285,7 @@ bool send(bool full, bool support = false) {
     }
 
     applyReply(reply);
-    if (includedOffline) OfflineLog::clear();
+    if (full && includedOffline) OfflineLog::clear();
     if (full && gLastCrash.length()) {
         // Kraschen följde med som händelse i den här rapporten.
         Preferences p;
@@ -356,7 +356,7 @@ void event(const char *type, const String &detail) {
 void loop(bool inLiveWindow) {
     if (!available()) return;
     const uint32_t recovery = OfflineLog::recoverySequence();
-    if (recovery != gSeenRecovery) {
+    if (settings.telemetryExtended && recovery != gSeenRecovery) {
         gSeenRecovery = recovery;
         gStarted = true;
         gNextSend = millis();

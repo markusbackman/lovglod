@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
@@ -19,6 +20,7 @@ const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
 const NOW = 1798461680;
 const ID = "1a00000000000001";
 const ADMIN = { Authorization: "Bearer test-admin" };
+crypto.subtle.timingSafeEqual ??= timingSafeEqual;
 
 function rig(t) {
   const sql = new DatabaseSync(":memory:");
@@ -55,7 +57,10 @@ function rig(t) {
     },
   };
 
-  const env = { DB, LAMP_KEY: "test-lamp", ADMIN_TOKEN: "test-admin" };
+  const env = {
+    DB, LAMP_KEY: "test-lamp", ADMIN_TOKEN: "test-admin",
+    LOGIN_LIMIT: { limit: async () => ({ success: true }) },
+  };
   const pending = [];
   const ctx = { waitUntil: (p) => pending.push(p) };
   let now = NOW;
@@ -161,6 +166,31 @@ test("replays preserve first outage; overview and lamp history require authoriza
   assert.deepEqual(detail.body.events, []);
   assert.deepEqual(detail.body.outages, overview.body.map(({ name, ...row }) => row));
   assert.deepEqual((await db.request("/v1/lampor/ffffffffffffffff", { headers: ADMIN })).body.outages, []);
+});
+
+test("ends the outage at recovery rather than at a delayed report", async (t) => {
+  const db = rig(t);
+  const startsAt = NOW - 3600;
+  const recoveredAt = NOW - 1800;
+  const wifi = outage("no_ap", { startedAt: startsAt, recovery: { t: recoveredAt } });
+  assert.equal((await db.post({ offline: wifi })).status, 200);
+  const dns = outage("dns_fail", { startedAt: 0, recovery: { t: 0, boot: 12, up: 200 } });
+  assert.equal((await db.post({ id: "fa00000000000001", offline: dns })).status, 200);
+  assert.deepEqual(db.rows().map((r) => [r.ended_at, r.duration_s]), [
+    [recoveredAt, 1800], [NOW - 300, 180],
+  ]);
+});
+
+test("every overview outage is available in the lamp history", async (t) => {
+  const db = rig(t);
+  for (let i = 0; i < 101; i++) {
+    assert.equal((await db.post({ offline: outage("no_ap", { startedUp: i }) })).status, 200);
+    db.advance(301);
+  }
+  const overview = await db.request("/v1/avbrott", { headers: ADMIN });
+  const detail = await db.request(`/v1/lampor/${ID}`, { headers: ADMIN });
+  assert.equal(overview.body.length, 100);
+  assert.deepEqual(detail.body.outages.map((r) => r.id), overview.body.map((r) => r.id));
 });
 
 test("accepts ~20 KiB, rejects over 32 KiB in UTF-8 bytes, and keeps legacy reports working", async (t) => {

@@ -79,6 +79,7 @@ struct Stored {
 };
 
 static_assert(sizeof(Stored) >= 3500 && sizeof(Stored) <= 4096, "outage NVS size");
+constexpr size_t kClearedBytes = offsetof(Stored, outage);
 
 // WiFi-händelser kommer från Arduinos nätverkstask. Bara loopen ändrar loggen.
 struct Event {
@@ -98,7 +99,7 @@ uint32_t gBoot, gSsidHash, gLastFlush, gBudgetTick, gRecoverySequence;
 uint32_t gAttemptAt, gJoinedAt, gIpAt, gJoinMs, gIpMs;
 Ap gAp, gScannedAp;
 bool gMonitoring, gJoined, gHasIp, gAttemptFailed;
-bool gDirty, gFlushed;
+bool gDirty, gFlushed, gPersistedOutage;
 
 const char *const kStageCode[] = {"no_ap", "auth_fail", "no_ip", "dns_fail", "srv_fail"};
 const char *const kStageText[] = {
@@ -303,10 +304,10 @@ void putAp(JsonObject out, const Ap &ap) {
     if (ap.rssi) out["rssi"] = ap.rssi;
 }
 
-void flush() {
+void flush(bool acknowledge = false) {
     const uint32_t ms = millis(), t = utc();
-    if (gFlushed && ms - gLastFlush < kFlushMs) return;
-    if (!gFlushed && g.writesToday && ms < kFlushMs &&
+    if (!acknowledge && gFlushed && ms - gLastFlush < kFlushMs) return;
+    if (!acknowledge && !gFlushed && g.writesToday && ms < kFlushMs &&
         !(g.lastWriteUtc && t >= g.lastWriteUtc + kFlushMs / 1000)) return;
 
     const uint32_t day = t / kDaySec;
@@ -314,7 +315,7 @@ void flush() {
     uint32_t writes = g.writesToday;
     const bool resetBudget = (g.writeDay && day > g.writeDay) || age >= kDaySec;
     if (resetBudget) writes = 0;
-    if (writes >= kDailyWrites) return;
+    if (!acknowledge && writes >= kDailyWrites) return;
     const uint32_t previousDay = g.writeDay, previousAge = g.budgetElapsed;
     const uint32_t previousWrites = g.writesToday, previousUtc = g.lastWriteUtc;
     g.writeDay = max(g.writeDay, day);
@@ -325,9 +326,11 @@ void flush() {
     gLastFlush = ms;
     gFlushed = true;
     Preferences p;
-    if (p.begin("offlog", false) && p.putBytes("log", &g, sizeof(g)) == sizeof(g)) {
+    const size_t bytes = g.outage.active ? sizeof(g) : kClearedBytes;
+    if (p.begin("offlog", false) && p.putBytes("log", &g, bytes) == bytes) {
         gDirty = false;
         gBudgetTick = ms;
+        gPersistedOutage = g.outage.active;
     } else {
         g.writeDay = previousDay;
         g.budgetElapsed = previousAge;
@@ -342,14 +345,16 @@ void begin(uint32_t boot, esp_reset_reason_t reset, bool nightly) {
     gBoot = boot;
     gQueue = xQueueCreateStatic(kEvents, sizeof(Event), gQueueStorage, &gQueueBuffer);
     Preferences p;
-    if (!p.begin("offlog", true) || p.getBytesLength("log") != sizeof(g) ||
-        p.getBytes("log", &g, sizeof(g)) != sizeof(g) ||
+    const size_t bytes = p.begin("offlog", true) ? p.getBytesLength("log") : 0;
+    if ((bytes != sizeof(g) && bytes != kClearedBytes) ||
+        p.getBytes("log", &g, bytes) != bytes ||
         g.magic != kMagic || g.version != kVersion || g.crc != crc(g)) {
         g = {};
         g.magic = kMagic;
         g.version = kVersion;
     }
-    if (!hasData()) return;
+    gPersistedOutage = hasData();
+    if (!gPersistedOutage) return;
 
     const uint32_t lastBoot = g.outage.restarts ?
         g.outage.restart[g.outage.restarts - 1].when.boot : g.outage.started.boot;
@@ -470,7 +475,8 @@ void noteFirstReport() {
     drainEvents();
     if (!hasData() || !gHasIp) return;
     sampleAssociatedAp();
-    saveRecovery(now(), true);
+    const Stamp recovered = g.outage.recovery.when.boot ? g.outage.recovery.when : now();
+    saveRecovery(recovered, true);
 }
 
 uint32_t recoverySequence() { return gRecoverySequence; }
@@ -589,8 +595,9 @@ String summary() {
 }
 
 void clear() {
-    g.outage = {};
-    gDirty = true;  // Samma skrivbudget gäller kvittensen; behåll räknarna i NVS.
+    memset(&g.outage, 0, sizeof(g.outage));
+    gDirty = gPersistedOutage;
+    if (gDirty) flush(true);
 }
 
 }  // namespace OfflineLog

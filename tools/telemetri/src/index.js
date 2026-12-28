@@ -2,7 +2,7 @@
 //
 //   POST /v1/rapport               från lampan, se src/telemetry.cpp
 //   GET  /                         översiktssidan över alla lampor
-//   POST /logga-in, /logga-ut      sätter och tar bort inloggningscookien
+//   POST /logga-in, /logga-ut      skapar och tar bort en inloggningssession
 //   GET  /v1/lampor                senaste läget per lampa        (ADMIN_TOKEN)
 //   GET  /v1/lampor/:id            rapporter, händelser, avbrott   (ADMIN_TOKEN)
 //   GET  /v1/handelser             senaste händelserna, alla lampor (ADMIN_TOKEN)
@@ -10,7 +10,9 @@
 //   GET  /v1/veckobrev             förhandsvisa veckobrevet         (ADMIN_TOKEN)
 //   POST /v1/veckobrev             skicka veckobrevet nu            (ADMIN_TOKEN)
 //
-// Avsändarens IP-adress läses aldrig och sparas inte. Det enda som
+// Lampornas rapporter läser aldrig avsändarens IP-adress, och den sparas
+// aldrig. Bara inloggningen och Bearer-anrop till admin-vägarna läser den, som
+// nyckel i räknaren som bromsar gissningar på ADMIN_TOKEN (se throttled). Det enda som
 // identifierar en lampa är det slumpade ID:t och smeknamnet ägaren satt.
 
 import page from "./dashboard.html";
@@ -68,17 +70,20 @@ function outageStatement(db, r, reportId, now) {
   }
 
   const reportUp = uint(r.up);
-  const started = uint(o.startedAt) || (boot === r.boots && reportUp != null
-    ? now - Math.max(0, reportUp - up)
-    : Number.isFinite(earliest) ? earliest : null);
-  const duration = started == null ? null : Math.max(0, now - started);
+  const when = (t, b, u) => uint(t) || (b === r.boots && reportUp != null && uint(u) != null
+    ? now - Math.max(0, reportUp - u) : null);
+  const started = when(o.startedAt, boot, up) ?? (Number.isFinite(earliest) ? earliest : null);
+  const recovered = when(o.recovery?.t, o.recovery?.boot, o.recovery?.up);
+  const ended = recovered != null && recovered <= now && (started == null || recovered >= started)
+    ? recovered : now;
+  const duration = started == null ? null : Math.max(0, ended - started);
   return db.prepare(
     `INSERT INTO outages
        (lamp_id, report_id, started_boot, started_up, started_at, ended_at, duration_s, cause,
         restarts, portal_entered, portal_opened, wifi_changed, dropped, body)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (lamp_id, started_boot, started_up) DO NOTHING`
-  ).bind(r.id, reportId, boot, up, started, now, duration, cause,
+  ).bind(r.id, reportId, boot, up, started, ended, duration, cause,
     uint(o.restartCount) ?? 0, uint(o.setup?.enteredBoot) ? 1 : 0, uint(o.setup?.portalOpened) ?? 0,
     o.setup?.wifiChanged === true ? 1 : 0, uint(o.dropped) ?? 0, JSON.stringify(o));
 }
@@ -156,43 +161,109 @@ async function report(request, env, ctx) {
   return json(reply);
 }
 
-// Samma lösenord två vägar: som Bearer för curl, och som cookie för sidan.
+// Samma lösenord två vägar: som Bearer för curl, och via inloggningen för
+// sidan. Cookien bär ett slumpat sessions-ID, aldrig lösenordet. I D1 ligger
+// bara ID:ts HMAC med ADMIN_TOKEN som nyckel och när sessionen går ut, så ett
+// nytt ADMIN_TOKEN gör alla gamla sessioner ogiltiga. Utloggningen tar bort raden.
 const COOKIE = "lg_admin";
+const SESSION_S = 90 * 86400;
+const SESSION_RE = /^[0-9a-f]{64}$/;
+
+const enc = new TextEncoder();
+const sha256 = async (s) => new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)));
+const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+const nowS = () => Math.floor(Date.now() / 1000);
 
 function cookie(request, name) {
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === name) return decodeURIComponent(v.join("="));
+    if (k === name) return v.join("=");
   }
   return null;
 }
 
-function authorized(request, env) {
-  if (!env.ADMIN_TOKEN) return false;
-  return request.headers.get("authorization") === `Bearer ${env.ADMIN_TOKEN}` ||
-         cookie(request, COOKIE) === env.ADMIN_TOKEN;
+// Jämför hasharna, inte strängarna, så att tiden inte avslöjar något.
+async function tokenOk(given, env) {
+  if (!env.ADMIN_TOKEN || typeof given !== "string") return false;
+  const [a, b] = await Promise.all([sha256(given), sha256(env.ADMIN_TOKEN)]);
+  return crypto.subtle.timingSafeEqual(a, b);
+}
+
+// Varje inloggningsförsök och varje Bearer-anrop räknas mot LOGIN_LIMIT (se
+// wrangler.toml), per avsändare. IP-adressen är bara nyckeln i räknaren och
+// sparas aldrig.
+async function throttled(request, env) {
+  const key = request.headers.get("cf-connecting-ip") ?? "okänd";
+  const { success } = await env.LOGIN_LIMIT.limit({ key });
+  return !success;
+}
+
+async function sessionHash(id, env) {
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode(env.ADMIN_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  return hex(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(id))));
+}
+
+const sessionKey = async (request, env) => {
+  const id = cookie(request, COOKIE);
+  return env.ADMIN_TOKEN && id && SESSION_RE.test(id) ? sessionHash(id, env) : null;
+};
+
+async function sessionOk(request, env) {
+  const key = await sessionKey(request, env);
+  if (!key) return false;
+  const row = await env.DB.prepare("SELECT expires FROM sessions WHERE id = ?").bind(key).first();
+  return !!row && row.expires > nowS();
+}
+
+// null = välkommen, annars svaret att skicka.
+async function denied(request, env) {
+  const no = json({ error: "behörighet" }, 401);
+  if (!env.ADMIN_TOKEN) return no;
+  const auth = request.headers.get("authorization");
+  if (auth !== null) {
+    if (await throttled(request, env)) return json({ error: "för många försök" }, 429);
+    if (auth.startsWith("Bearer ") && (await tokenOk(auth.slice(7), env))) return null;
+  }
+  return (await sessionOk(request, env)) ? null : no;
 }
 
 async function login(request, env) {
-  const form = await request.formData().catch(() => null);
-  const ok = env.ADMIN_TOKEN && form?.get("token") === env.ADMIN_TOKEN;
-  const headers = { location: ok ? "/" : "/?fel=1" };
-  if (ok) {
-    headers["set-cookie"] =
-      `${COOKIE}=${encodeURIComponent(env.ADMIN_TOKEN)}; Path=/; Max-Age=${90 * 86400}; ` +
-      "HttpOnly; Secure; SameSite=Strict";
+  if (await throttled(request, env)) {
+    return new Response("För många försök. Vänta en minut.\n", {
+      status: 429,
+      headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "60" },
+    });
   }
-  return new Response(null, { status: 303, headers });
+  const form = await request.formData().catch(() => null);
+  if (!(await tokenOk(form?.get("token"), env))) {
+    return new Response(null, { status: 303, headers: { location: "/?fel=1" } });
+  }
+  const id = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const now = nowS();
+  await env.DB.prepare("INSERT INTO sessions (id, created, expires) VALUES (?, ?, ?)")
+    .bind(await sessionHash(id, env), now, now + SESSION_S).run();
+  return new Response(null, {
+    status: 303,
+    headers: {
+      location: "/",
+      "set-cookie": `${COOKIE}=${id}; Path=/; Max-Age=${SESSION_S}; HttpOnly; Secure; SameSite=Strict`,
+    },
+  });
 }
 
-const logout = () =>
-  new Response(null, {
+async function logout(request, env) {
+  const key = await sessionKey(request, env);
+  if (key) await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(key).run();
+  return new Response(null, {
     status: 303,
     headers: {
       location: "/",
       "set-cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`,
     },
   });
+}
 
 // Namnen kommer från lamporna och är alltså inte betrodda. Sidan sätter dem
 // med textContent, och CSP:n stänger dörren för allt som ändå skulle slinka
@@ -252,7 +323,7 @@ async function lampDetail(env, id) {
       "SELECT at, type, detail FROM events WHERE lamp_id = ? ORDER BY at DESC LIMIT 200"
     ).bind(id),
     env.DB.prepare(
-      "SELECT * FROM outages WHERE lamp_id = ? ORDER BY ended_at DESC, id DESC LIMIT 50"
+      "SELECT * FROM outages WHERE lamp_id = ? ORDER BY ended_at DESC, id DESC LIMIT 100"
     ).bind(id),
   ]);
   return json({ reports: reports.results, events: events.results, outages: outages.results });
@@ -266,15 +337,17 @@ export default {
     if (pathname === "/logo.svg") return svg(logo);
     if (pathname === "/icon.svg") return svg(icon);
     if (pathname === "/logga-in" && request.method === "POST") return login(request, env);
-    if (pathname === "/logga-ut" && request.method === "POST") return logout();
+    if (pathname === "/logga-ut" && request.method === "POST") return logout(request, env);
 
     if (pathname === "/v1/handelser") {
-      if (!authorized(request, env)) return json({ error: "behörighet" }, 401);
+      const no = await denied(request, env);
+      if (no) return no;
       return recentEvents(env);
     }
 
     if (pathname === "/v1/avbrott") {
-      if (!authorized(request, env)) return json({ error: "behörighet" }, 401);
+      const no = await denied(request, env);
+      if (no) return no;
       if (request.method !== "GET") return json({ error: "GET" }, 405);
       return recentOutages(env);
     }
@@ -285,14 +358,16 @@ export default {
     }
 
     if (pathname === "/v1/veckobrev") {
-      if (!authorized(request, env)) return json({ error: "behörighet" }, 401);
+      const no = await denied(request, env);
+      if (no) return no;
       const brev = await weekly(env);
       if (request.method === "POST") return json({ skickat: await mail(env, brev), amne: brev.subject });
       return new Response(brev.html, { headers: { ...PAGE_HEADERS, "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
     }
 
     if (pathname.startsWith("/v1/lampor")) {
-      if (!authorized(request, env)) return json({ error: "behörighet" }, 401);
+      const no = await denied(request, env);
+      if (no) return no;
       const id = pathname.split("/")[3];
       return id ? lampDetail(env, id) : lamps(env);
     }
@@ -311,6 +386,7 @@ export default {
       env.DB.prepare("DELETE FROM reports WHERE received_at < ?").bind(cutoff),
       env.DB.prepare("DELETE FROM events WHERE at < ?").bind(cutoff),
       env.DB.prepare("DELETE FROM outages WHERE ended_at < ?").bind(cutoff),
+      env.DB.prepare("DELETE FROM sessions WHERE expires < ?").bind(nowS()),
     ]);
   },
 };
