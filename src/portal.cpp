@@ -5,6 +5,7 @@
 #include "shl.h"
 #include "updater.h"
 #include "netcheck.h"
+#include "offlinelog.h"
 #include "telemetry.h"
 #include "leds.h"
 #include "web_assets.h"   // web/, gzippat av tools/web_assets.py
@@ -176,12 +177,18 @@ String scanNetworks() {
 
     const int n = WiFi.scanNetworks(/*async=*/false, /*hidden=*/false);
     String opts = F("<option value=''>— välj nätverk —</option>");
-    for (int i = 0; i < n && i < 20; i++) {
+    int savedAp = -1;
+    for (int i = 0; i < n; i++) {
         const String ssid = WiFi.SSID(i);
         if (!ssid.length()) continue;
+        if (ssid == settings.wifiSsid && (savedAp < 0 || WiFi.RSSI(i) > WiFi.RSSI(savedAp)))
+            savedAp = i;
+        if (i >= 20) continue;
         opts += "<option value='" + htmlEscape(ssid) + "'>" + htmlEscape(ssid) +
                 "  (" + String(WiFi.RSSI(i)) + " dBm)</option>";
     }
+    if (savedAp >= 0)
+        OfflineLog::noteScannedAp(WiFi.BSSID(savedAp), WiFi.channel(savedAp), WiFi.RSSI(savedAp));
     WiFi.scanDelete();
     gScanCache = opts;
     gScanAt    = millis();
@@ -242,6 +249,12 @@ bool takeStripArgs() {
     return true;
 }
 
+void appendOfflineLog(String &p) {
+    p += F("<h2>WiFi-avbrottslogg</h2><div class=card><pre>");
+    p += htmlEscape(OfflineLog::summary());
+    p += F("</pre></div>");
+}
+
 // Listvalet är administratörens steg, inte kundens. Den som monterar lampan vet
 // vilken list som sitter i; den som packar upp den hemma vet det inte, och ska
 // bara behöva sitt eget WiFi. Därför sparas listen på en egen sida, utan WiFi,
@@ -266,6 +279,7 @@ void handleStripPage() {
            "valda listen. Syns den inte är valet fel.</p></div>");
     if (settings.ledStrip != LED_STRIP_UNSET)
         p += F("<a class=back href=/>← Tillbaka</a>");
+    if (gApMode && OfflineLog::hasData()) appendOfflineLog(p);
     p += FPSTR(PAGE_END);
     server.send(200, "text/html; charset=utf-8", p);
 }
@@ -278,6 +292,7 @@ void handleStripSave() {
 }
 
 void handleSetup() {
+    OfflineLog::notePortalOpened();
     if (settings.ledStrip == LED_STRIP_UNSET) { handleStripPage(); return; }
 
     String p = head("LövGlöd — WiFi", "Välkommen hem", F("Anslut din<img class=mark src=/logo.svg alt='LövGlöd'>"),
@@ -302,6 +317,10 @@ void handleSetup() {
     p += F("<button type=submit>Spara och anslut</button></form>"
            "<p class=note>Lampan startar om och ansluter. Lyckas det inte dyker "
            "det här nätverket upp igen.</p></div>");
+    if (OfflineLog::hasData()) {
+        appendOfflineLog(p);
+        p += F("<a class=back href=/debug>Felsökning →</a>");
+    }
     p += FPSTR(PAGE_END);
     server.send(200, "text/html; charset=utf-8", p);
 }
@@ -315,8 +334,12 @@ void handleSave() {
         return;
     }
 
-    settings.wifiSsid = server.arg("ssid");
-    settings.wifiPass = server.arg("pass");
+    const String ssid = server.arg("ssid");
+    const String pass = server.arg("pass");
+    if (gApMode && (ssid != settings.wifiSsid || pass != settings.wifiPass))
+        OfflineLog::noteWifiChanged();
+    settings.wifiSsid = ssid;
+    settings.wifiPass = pass;
     if (server.hasArg("telef")) settings.telemetryExtended = server.hasArg("tele");
     settings.save();
     gSubmitted = true;
@@ -397,8 +420,9 @@ void handleStatus() {
     if (!status.timeSynced)
         row("Klocka",       "INTE synkad — matchläge, mål och seger är avstängda");
 
-    p += F("</table></div>"
-           "<h2>Inställningar</h2><div class=card><form method=POST action=/settings>"
+    p += F("</table></div>");
+    if (OfflineLog::hasData()) appendOfflineLog(p);
+    p += F("<h2>Inställningar</h2><div class=card><form method=POST action=/settings>"
            "<label>Lampa</label><select name=lampmode>");
     const auto opt = [&](const char *v, bool sel, const char *text) {
         p += String("<option value=") + v + (sel ? " selected>" : ">") + text + "</option>";
@@ -820,8 +844,14 @@ void handleLightPost() {
 }
 
 void handleDebug() {
-    if (stationOnly()) return;
     String p = head("LövGlöd — Felsökning", "Admin", F("Felsökning"));
+    appendOfflineLog(p);
+    if (gApMode) {
+        p += F("<a class=back href=/>← Tillbaka</a>");
+        p += FPSTR(PAGE_END);
+        server.send(200, "text/html; charset=utf-8", p);
+        return;
+    }
     p += F("<h2>Senaste live-ram</h2><div class=card><p class=note>Från "
            SHL_LIVE_HOST "</p><pre>");
     p += htmlEscape(Shl::lastRawFrame().length() ? Shl::lastRawFrame()

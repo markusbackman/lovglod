@@ -1,6 +1,8 @@
 #include "netcheck.h"
 #include "netlog.h"
 #include "config.h"
+#include "offlinelog.h"
+#include "telemetry.h"
 #include <WiFi.h>
 
 namespace {
@@ -44,13 +46,14 @@ bool tcpProbeIp(const char *label, IPAddress ip, uint16_t port, uint16_t timeout
     return ok;
 }
 
-void dnsProbe(const char *host) {
+bool dnsProbe(const char *host) {
     IPAddress ip;
     const uint32_t t0 = millis();
     const bool ok = WiFi.hostByName(host, ip);
     line(String(ok ? "  OK      " : "  MISSLYCKAS ") + host + " -> " +
          (ok ? ip.toString() : String("(ingen adress)")) + "  (" + (millis() - t0) + " ms)");
     step();
+    return ok;
 }
 
 }  // namespace
@@ -75,7 +78,9 @@ const String &run(StepCb onStep) {
     dnsProbe(SHL_API_HOST);
     dnsProbe(SHL_LIVE_HOST);
     dnsProbe("api.github.com");
-    dnsProbe(TELEMETRY_HOST);
+    const bool telemetryDns = dnsProbe(TELEMETRY_HOST);
+    if (!telemetryDns && Telemetry::available())
+        OfflineLog::noteFailure(OfflineLog::Stage::Dns);
 
     line("");
     line("TCP-anslutningar:");
@@ -89,7 +94,9 @@ const String &run(StepCb onStep) {
     tcpProbe  ("api.github.com:443 (OTA)", "api.github.com", 443);
     // Bara TCP, inget TLS: testet körs av sig självt när hämtningen faller och
     // ska inte kunna ta lampan med sig.
-    tcpProbe  ("workers.dev:443   (driftstatistik)", TELEMETRY_HOST, 443);
+    if (!tcpProbe("workers.dev:443   (driftstatistik)", TELEMETRY_HOST, 443) &&
+        telemetryDns && Telemetry::available())
+        OfflineLog::noteFailure(OfflineLog::Stage::Server);
 
     line("");
     line("Tolkning:");
