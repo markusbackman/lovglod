@@ -22,6 +22,7 @@ struct ReleaseInfo {
     String   binUrl;
     String   sha256Hex;        // 64 hex-tecken över firmware.bin
     String   sigB64;           // signatur över samma binär, base64
+    String   manifestSigB64;   // signatur över version + sha256 + storlek, base64
     uint32_t size       = 0;   // 0 = manifestet uppgav ingen storlek
 };
 
@@ -29,7 +30,7 @@ struct ReleaseInfo {
 // Returnerar false vid nätverks-/parsfel.
 bool queryLatest(const String &source, ReleaseInfo &out);
 
-// Kollar och installerar om versionen skiljer sig. Returnerar true om en
+// Kollar och installerar om versionen är nyare än den som körs. Returnerar true om en
 // uppdatering startades — enheten startar då om av sig själv.
 bool checkAndApply(const String &source);
 

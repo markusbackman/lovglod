@@ -5,6 +5,7 @@
 #include "leds.h"
 #include "telemetry.h"
 #include "ota_pubkey.h"
+#include <ota_policy.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -65,6 +66,16 @@ void configureTls(WiFiClientSecure &c) {
 // ska kunna säga nej måste säga det innan dess. Update.abort() lämnar den
 // gamla partitionen orörd och enheten fortsätter på nuvarande firmware.
 //
+// Signaturen över binären säger inte vilken version den är. Den som kan byta
+// ut release-JSON:en kan annars erbjuda en äldre, äkta signerad binär under ett
+// påhittat versionsnummer. Därför finns en tredje kontroll, *före* nedladdningen:
+//
+//   manifest_sig  signatur över version, sha256 och storlek tillsammans
+//                 (OtaPolicy::manifestMessage). Först när den håller litar vi på
+//                 versionen, och då installeras bara en version som är nyare
+//                 än den som körs. sha256-kontrollen binder sedan binären till
+//                 den versionen.
+//
 // Det finns ingen andra väg in. ArduinoOTA-push togs bort med flit: den gick
 // förbi hela den här kontrollen och skyddades bara av ett hårdkodat lösenord.
 // Uppdateringar sker antingen härifrån — signerade — eller över USB, och den
@@ -109,6 +120,32 @@ bool verifySignature(const uint8_t digest[32], const String &sigB64) {
 
     if (rc != 0) {
         gStatus = "Signaturen stämmer inte — installationen avbruten";
+        return false;
+    }
+    return true;
+}
+
+// Versionen räknas som känd först när det här gått igenom. Allt före det kan
+// komma från vem som helst på vägen och får därför varken installeras eller
+// räknas som ett misslyckande för versionen.
+bool verifyManifest(const Updater::ReleaseInfo &rel) {
+    if (!rel.sha256Hex.length() || !rel.sigB64.length() || !rel.manifestSigB64.length()) {
+        gStatus = "Releasen saknar sha256 eller signatur — installerar inte";
+        return false;
+    }
+    if (rel.sha256Hex.length() != 64 || !rel.size) {
+        gStatus = "Manifestet saknar giltig sha256 eller storlek — installerar inte";
+        return false;
+    }
+
+    const std::string msg = OtaPolicy::manifestMessage(rel.version.c_str(),
+                                                       rel.sha256Hex.c_str(), rel.size);
+    uint8_t digest[32];
+    mbedtls_sha256_ret((const uint8_t *)msg.data(), msg.size(), digest, /*is224=*/0);
+
+    if (!verifySignature(digest, rel.manifestSigB64)) {
+        if (gStatus.startsWith("Signaturen stämmer inte"))
+            gStatus = "Manifestets signatur stämmer inte — installerar inte";
         return false;
     }
     return true;
@@ -204,13 +241,24 @@ static bool fetchManifest(const String &url, ReleaseInfo &out) {
     filter["sig"]     = true;
     filter["size"]    = true;
     filter["url"]     = true;
+    filter["manifest_sig"] = true;
 
     JsonDocument doc;
     if (!getJson(url, doc, filter, "application/json")) return false;
 
-    out.sha256Hex = doc["sha256"] | "";
-    out.sigB64    = doc["sig"]    | "";
-    out.size      = doc["size"]   | 0UL;
+    // Det är manifestets version som är signerad, inte taggen. CI skriver
+    // samma värde i båda; skiljer de sig är något fel och vi tar ingen av dem.
+    const String version = normalizeVersion(doc["version"] | "");
+    if (version != out.version) {
+        gStatus = "Releasen " + out.version + " har ett manifest för " +
+                  (version.length() ? version : String("okänd version"));
+        return false;
+    }
+
+    out.sha256Hex      = doc["sha256"] | "";
+    out.sigB64         = doc["sig"]    | "";
+    out.manifestSigB64 = doc["manifest_sig"] | "";
+    out.size           = doc["size"]   | 0UL;
     return true;
 }
 
@@ -234,6 +282,7 @@ bool queryLatest(const String &source, ReleaseInfo &out) {
     relFilter["sha256"]  = true;
     relFilter["sig"]     = true;
     relFilter["size"]    = true;
+    relFilter["manifest_sig"] = true;
     // Obs: GitHub-svaret har också ett "url" på toppnivå (länken till releasen
     // i API:t). Därför avgörs formatet av "tag_name" nedan, inte av "url".
 
@@ -262,6 +311,7 @@ bool queryLatest(const String &source, ReleaseInfo &out) {
         out.binUrl    = rel["url"]    | "";
         out.sha256Hex = rel["sha256"] | "";
         out.sigB64    = rel["sig"]    | "";
+        out.manifestSigB64 = rel["manifest_sig"] | "";
         out.size      = rel["size"]   | 0UL;
         if (!out.version.length() || !out.binUrl.length()) {
             gStatus = "Manifestet saknar \"version\" eller \"url\"";
@@ -303,8 +353,15 @@ bool queryLatest(const String &source, ReleaseInfo &out) {
 // kompilatorn att lägga in den i checkAndApply(), och då låg de 2 kB kvar på
 // stacken redan under TLS-handslaget mot GitHubs API i queryLatest(). Det
 // räckte för att spränga loop-taskens stack vid varje uppdateringskontroll.
+//
+// releaseFault sätts när felet sitter i releasen eller i lampan (får inte plats,
+// flashen vägrar) och inte i nätet. Bara sådana fel räknas mot versionen: en
+// avbruten eller manipulerad nedladdning kan vem som helst på vägen ordna, och
+// fick den räknas kunde en äkta release svartlistas på distans.
 static bool __attribute__((noinline)) downloadAndInstall(const String &url,
-                                                         const ReleaseInfo &rel) {
+                                                         const ReleaseInfo &rel,
+                                                         bool &releaseFault) {
+    releaseFault = false;
     WiFiClientSecure client;
     configureTls(client);
 
@@ -340,6 +397,7 @@ static bool __attribute__((noinline)) downloadAndInstall(const String &url,
 
     if (!Update.begin((size_t)len, U_FLASH)) {
         gStatus = String("Update.begin misslyckades: ") + Update.errorString();
+        releaseFault = true;
         http.end();
         return false;
     }
@@ -396,6 +454,7 @@ static bool __attribute__((noinline)) downloadAndInstall(const String &url,
         Leds::flashEnd();
         if (wrote != fill) {
             gStatus = String("Skrivfel mot flashen: ") + Update.errorString();
+            releaseFault = true;
             ok = false;
             break;
         }
@@ -428,6 +487,7 @@ static bool __attribute__((noinline)) downloadAndInstall(const String &url,
     Leds::flashEnd();
     if (!ended) {
         gStatus = String("Kunde inte slutföra installationen: ") + Update.errorString();
+        releaseFault = true;
         return false;
     }
     return true;
@@ -443,11 +503,36 @@ bool checkAndApply(const String &source) {
 
     const String current = normalizeVersion(FW_VERSION);
 
-    if (rel.version == current) {
+    // Fail closed innan versionen ens jämförs. En release utan summa eller
+    // signaturer är inte "osignerad men okej", den är en release vi inte kan
+    // avgöra något om. Det räknas inte heller som ett misslyckande: vem som
+    // helst på vägen kan servera ett sådant svar, och det får inte kunna
+    // svartlista den äkta releasen med samma nummer. Releaser från före
+    // manifest_sig fanns hamnar också här — de är alla äldre än den här.
+    if (!verifyManifest(rel)) {
+        Logg.printf("[ota] %s: %s\n", rel.version.c_str(), gStatus.c_str());
+        Telemetry::event("ota_fail", rel.version + ": " + gStatus);
+        return false;
+    }
+
+    const OtaPolicy::Verdict verdict =
+        OtaPolicy::judge(current.c_str(), rel.version.c_str(), settings.otaBeta);
+
+    if (verdict == OtaPolicy::Verdict::Same) {
         // Versionen står redan på raden ovanför (Firmware). Här räcker domen.
         gStatus = "Senaste versionen körs";
         Logg.printf("[ota] %s\n", gStatus.c_str());
         settings.clearOtaFailures();
+        return false;
+    }
+
+    // Bara uppåt. En trasig release dras tillbaka genom att en ny, högre
+    // version publiceras med den gamla koden — inte genom att lampan tar en
+    // äldre, som kan bära fel som sedan dess lagats.
+    if (verdict != OtaPolicy::Verdict::Install) {
+        gStatus = "Version " + rel.version + " är " + OtaPolicy::describe(verdict) +
+                  " (kör " + current + ")";
+        Logg.printf("[ota] %s\n", gStatus.c_str());
         return false;
     }
 
@@ -458,21 +543,7 @@ bool checkAndApply(const String &source) {
         return false;
     }
 
-    // Versionen *skiljer sig* — inte nödvändigtvis nyare. Det är avsiktligt:
-    // markerar du en trasig release som pre-release på GitHub pekar
-    // /releases/latest tillbaka på den förra, och lampan rullar tillbaka.
     Logg.printf("[ota] %s → %s\n", current.c_str(), rel.version.c_str());
-
-    // Fail closed innan en enda byte laddas ner. En release utan summa eller
-    // signatur är inte "osignerad men okej", den är en release vi inte kan
-    // avgöra något om.
-    if (!rel.sha256Hex.length() || !rel.sigB64.length()) {
-        gStatus = "Releasen saknar sha256 eller signatur — installerar inte";
-        Logg.printf("[ota] %s\n", gStatus.c_str());
-        settings.noteOtaFailure(rel.version);
-        Telemetry::event("ota_fail", rel.version + ": " + gStatus);
-        return false;
-    }
 
     const String binUrl = rel.binUrl;
     Logg.printf("[ota] hämtar %s\n", binUrl.c_str());
@@ -480,9 +551,10 @@ bool checkAndApply(const String &source) {
     gStatus = "Installerar " + rel.version + "…";
     Leds::setUpdateProgress(0);
 
-    if (!downloadAndInstall(binUrl, rel)) {
+    bool releaseFault = false;
+    if (!downloadAndInstall(binUrl, rel, releaseFault)) {
         Logg.printf("[ota] misslyckades: %s\n", gStatus.c_str());
-        settings.noteOtaFailure(rel.version);
+        if (releaseFault) settings.noteOtaFailure(rel.version);
         Telemetry::event("ota_fail", rel.version + ": " + gStatus);
         Leds::setMode(LED_STANDBY);
         return false;

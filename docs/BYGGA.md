@@ -295,7 +295,7 @@ flasha manuellt, inte för enheterna.
             ▼
   ESP32, var 12:e timme (aldrig under match)
     · GET api.github.com/repos/OWNER/REPO/releases/latest
-    · tag_name "v1.1.0" ≠ installerad 1.0.0  →  ladda ner
+    · manifestets signatur håller och 1.1.0 > installerad 1.0.0  →  ladda ner
     · progressen visas som stapel på LED-listen
     · omstart in i den nya firmwaren
 ```
@@ -305,7 +305,7 @@ flasha manuellt, inte för enheterna.
 | Asset | För vem |
 |---|---|
 | `firmware.bin` | Enheterna, över OTA. Bara appen, skrivs till 0x10000 |
-| `firmware.json` | Enheterna: version, url, sha256, signatur |
+| `firmware.json` | Enheterna: version, url, sha256, storlek, signaturerna `sig` och `manifest_sig` |
 | `firmware.sig` | Signaturen som egen fil, för den som vill verifiera för hand |
 | `lovglod-full.bin` | USB-flashning av ett nytt kort. Bootloader + partitionstabell + app, skrivs till 0x0 |
 | `lovglod-full.bin.sha256` | Kontrollsumma för bilden ovan |
@@ -379,12 +379,15 @@ efter `v1.2.0-rc1` går de över till den stabila och fortsätter därifrån.
 **Före en stabil tagg:** kör testriggen mot rc-binären på en bänklampa, med
 alla nivåer från röktest till tre dygns soak. Se [TESTA.md](TESTA.md).
 
-**Dra tillbaka en trasig beta:** gör den till utkast eller ta bort den.
-Betalamporna rullar då tillbaka till den näst nyaste vid nästa kontroll.
+**Dra tillbaka en trasig beta:** publicera en ny rc med högre nummer som
+lagar felet (eller bär den förra koden). Lampor som redan installerat den
+trasiga stannar på den tills något nyare finns; gör den till utkast så att
+fler inte hämtar den.
 
-**Gå ur betan:** byt tillbaka till Stabil. Lampan kollar direkt och installerar
-senaste stabila — även om det är en *äldre* version än den beta den kör. Nya
-NVS-nycklar måste därför alltid tåla att äldre firmware ignorerar dem.
+**Gå ur betan:** byt tillbaka till Stabil. Lampan installerar nästa stabila
+som är *nyare* än betan den kör — `1.2.0-rc1` går till `1.2.0`, men aldrig
+tillbaka till `1.1.x`. Nya NVS-nycklar ska ändå tåla att äldre firmware
+ignorerar dem: en USB-flash kan alltid ta lampan bakåt.
 
 ### Versionshantering
 
@@ -392,14 +395,24 @@ NVS-nycklar måste därför alltid tåla att äldre firmware ignorerar dem.
 `#ifndef`-skydd, så lokala byggen får `1.0.0-dev` — vilket alltid skiljer sig
 från en publicerad version och därför alltid uppdaterar vid första kollen.
 
-Enheten uppdaterar när versionen **skiljer sig**, inte bara när den är nyare.
-Det är avsiktligt och ger en gratis rollback: kryssa i *pre-release* på en
-trasig release, så pekar `/releases/latest` tillbaka på den förra och lamporna
-rullar tillbaka av sig själva vid nästa kontroll. Betalampor ser fortfarande
-pre-releases — för att nå dem också, gör releasen till utkast i stället.
+Enheten uppdaterar bara till en version som är **nyare** (semver: `1.2.0-rc1` <
+`1.2.0` < `1.2.1`, och `rc9` < `rc10`). En lampa i stabila kanalen tar
+dessutom aldrig en pre-release. Reglerna ligger i `lib/ota_policy/` och
+provas på datorn med `pio test -e native`.
+
+Det fanns tidigare en gratis rollback: kryssa i *pre-release* på en trasig
+release, så installerade lamporna den förra. Den är borttagen med flit. Samma
+väg lät den som sitter mellan lampan och GitHub (lampan kontrollerar inga
+certifikat) skicka den till vilken äldre signerad release som helst, med de fel
+som lagats sedan dess. **En trasig release dras i stället tillbaka med en ny,
+högre version** som bär den förra koden: `git revert` och tagga nästa nummer.
 
 Misslyckas samma version tre gånger slutar enheten försöka (`OTA_MAX_FAILURES`)
 — annars skulle en trasig release ladda ner 1 MB var 12:e timme för alltid.
+Bara fel som sitter i releasen eller lampan räknas (får inte plats,
+flashfel, rollback efter omstart). En avbruten nedladdning eller fel summa kan
+vem som helst på vägen ordna, och räknas därför inte — annars gick en äkta
+release att svartlista på distans.
 Räknaren nollställs så fort en ny version dyker upp.
 
 ### Ingen push-OTA
@@ -463,8 +476,24 @@ spelar ingen roll.** Två kontroller körs, båda innan något committas:
 
 | Kontroll | Fångar | Källa |
 |---|---|---|
+| Manifestsignatur | omskriven version, summa eller storlek — t.ex. en gammal binär under nytt nummer | `manifest_sig` i `firmware.json` |
 | `sha256` | trasig eller avbruten nedladdning | `sha256` i `firmware.json` |
 | RSA-2048-signatur | allt annat, inklusive MITM | `sig` i `firmware.json` |
+
+`manifest_sig` är en RSA-signatur över texten
+
+```
+lovglod-ota-manifest-v1
+version=<version>
+sha256=<sha256>
+size=<storlek>
+```
+
+(med avslutande radbrytning, se `OtaPolicy::manifestMessage()`). Den kontrolleras
+innan något laddas ner, och först därefter litar lampan på versionen och
+jämför den med sin egen. `sig` behålls: lampor från före `manifest_sig` läser
+bara den, och det är så de kommer upp till releasen som inför den. Egna
+manifest på en egen webbserver behöver båda fälten.
 
 Ordningen är hela poängen. `Update.end()` sätter boot-partitionen, så allt som
 ska kunna säga nej måste säga det före den — därför drivs nedladdningen för hand
@@ -472,7 +501,7 @@ i `downloadAndInstall()` i stället för med `httpUpdate`, som committar och
 startar om på egen hand. Faller någon kontroll anropas `Update.abort()`, den
 gamla partitionen står orörd och lampan fortsätter på nuvarande firmware.
 
-Det **failar stängt**: saknas `sha256` eller `sig` i manifestet, eller går den
+Det **failar stängt**: saknas `sha256`, `sig` eller `manifest_sig` i manifestet, eller går den
 publika nyckeln inte att tolka, installeras ingenting. Det finns ingen väg
 tillbaka till "osignerat men okej".
 

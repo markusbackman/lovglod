@@ -12,9 +12,15 @@ uppdateringskällan med TLS, även när adressen börjar på http:// (WiFiClient
 i alla versioner från 1.8.0), och kontrollerar inte certifikatet — det är
 signaturen på binären som skyddar. Med ren HTTP svarar lampan "HTTP -1".
 
+Versionen går däremot inte att skriva om: manifest_sig täcker version, sha256
+och storlek, och lampan installerar bara en nyare version än den kör. Ett
+version-argument till serve() ger alltså ett förfalskat manifest, som lampan
+ska vägra.
+
 Trasiga varianter för negativa tester:
-    bad_sha    fel sha256 i manifestet
-    bad_sig    en bit fel i signaturen
+    bad_sha    fel sha256 i manifestet (bryter manifest_sig)
+    bad_sig    en bit fel i binärens signatur
+    bad_bin    en bit fel i binären, manifestet orört
     truncate   anslutningen stängs halvvägs genom binären
     slow       binären droppar in, så att strömmen hinner brytas mitt i
 """
@@ -97,6 +103,25 @@ def fetch(tag: str) -> Path:
     return d
 
 
+def _version_key(v: str) -> tuple:
+    """Semver-ordning som OtaPolicy::compareVersions, för att se om lampan
+    kör något äldre än kandidaten."""
+    core, _, pre = v.lstrip("v").split("+")[0].partition("-")
+    nums = tuple(int(x) for x in core.split("."))
+    if not pre:
+        return nums, (1,)
+    parts = []
+    for p in pre.split("."):
+        chunks = re.findall(r"\d+|\D+", p)
+        parts.append((0, int(p), ()) if p.isdigit() else
+                     (1, 0, tuple((0, int(c), "") if c.isdigit() else (1, 0, c) for c in chunks)))
+    return nums, (0, tuple(parts))
+
+
+def older(a: str, b: str) -> bool:
+    return _version_key(a) < _version_key(b)
+
+
 class OtaServer:
     def __init__(self, port: int) -> None:
         self.port = port
@@ -168,6 +193,10 @@ class OtaServer:
         h.send_header("Content-Type", "application/octet-stream")
         h.send_header("Content-Length", str(len(data)))
         h.end_headers()
+        if self.mode == "bad_bin":
+            buf = bytearray(data)
+            buf[len(buf) // 2] ^= 0x01
+            data = bytes(buf)
         limit = len(data) // 2 if self.mode == "truncate" else len(data)
         step = 4096 if self.mode == "slow" else 16384
         try:
@@ -184,6 +213,9 @@ class OtaServer:
                 h.connection.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+    def stop_serving(self) -> None:
+        self.release = None
 
     def progress(self) -> float:
         if not self.release:

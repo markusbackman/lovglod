@@ -307,13 +307,22 @@ releaserna**, alltså samma filer som flottan får, med binärens adress
 omskriven. Lokala byggen går inte att prova så, eftersom de inte är signerade
 med CI-nyckeln.
 
-- **Trasiga releaser**: fel sha256, fel signatur, avbruten nedladdning.
-  Lampan ska vägra och köra vidare.
-- **Kandidat → 1.8.0 → kandidat** (`slow`), allt över OTA. Det visar att den
-  äldsta versionen i flottan kan uppgradera till kandidaten och att
-  inställningarna klarar båda hoppen. Ingen BOOT-knapp behövs.
-- **Strömmen bryts mitt i nedladdningen** (`slow`, plugg). Lampan ska starta
-  i den version den hade.
+Lampan installerar bara nyare versioner, och versionen är signerad
+(`manifest_sig`). Vilka tester som går beror därför på vad lampan kör:
+
+- **Nedgradering och förfalskade manifest** (lampan kör kandidaten): en äldre
+  release, en gammal binär under ett nyare nummer och fel sha256 i manifestet.
+  Lampan ska vägra innan den laddar ner binären.
+- **Trasiga nedladdningar** (lampan kör något äldre): fel i binären, fel
+  signatur, avbruten nedladdning. Lampan ska vägra, köra vidare och inte
+  svartlista kandidaten.
+- **Äldre → kandidat** (`slow`). Det visar att den äldsta versionen i flottan
+  kan uppgradera till kandidaten och att inställningarna klarar hoppet. Vägen
+  ned går inte längre över OTA: flasha `ota.gammal` över USB först.
+- **Strömmen bryts mitt i nedladdningen** (`slow`, plugg, lampan kör något
+  äldre). Lampan ska starta i den version den hade.
+
+Test som kräver det andra läget hoppas över med en förklaring.
 
 ```bash
 uv run pytest -m ota --kandidat v1.9.0-rc6

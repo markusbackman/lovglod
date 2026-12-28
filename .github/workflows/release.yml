@@ -33,9 +33,10 @@ jobs:
           else
             V="${GITHUB_REF_NAME#v}"
           fi
-          # Vägra tvetydiga versioner — enheten jämför strängen rakt av.
-          # Tillåter 1.2.3 och 1.3.0-rc1, men inte "v1.2.3" eller tomt.
-          if ! printf '%s' "$V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+          # Vägra tvetydiga versioner — enheten jämför dem som semver
+          # (lib/ota_policy) och installerar bara nyare. Tillåter 1.2.3 och
+          # 1.3.0-rc1, men inte "v1.2.3", "1.02.0" eller tomt.
+          if ! printf '%s' "$V" | grep -qE '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
             echo "::error::Ogiltig version: '$V' (förväntar 1.2.3 eller 1.3.0-rc1)"
             exit 1
           fi
@@ -103,7 +104,25 @@ jobs:
             echo "::error::Signaturen går inte att verifiera med include/ota_pubkey.h — nyckelparet matchar inte"
             exit 1
           fi
-          rm -f dist/pubkey.pem
+
+          # Signaturen ovan säger bara att CI byggt binären, inte vilken version
+          # den är. manifest_sig binder ihop version, sha256 och storlek, så att
+          # en gammal binär inte kan erbjudas under ett nyare nummer. Lampor från
+          # och med den här releasen kräver den och installerar bara nyare
+          # versioner. Formatet måste vara byte för byte samma som
+          # OtaPolicy::manifestMessage() i lib/ota_policy/ota_policy.cpp.
+          printf 'lovglod-ota-manifest-v1\nversion=%s\nsha256=%s\nsize=%s\n' \
+              "$V" "$SHA" "$SIZE" > dist/manifest.msg
+          printf '%s\n' "$OTA_SIGNING_KEY" > signing_key.pem
+          openssl dgst -sha256 -sign signing_key.pem -out dist/manifest.sig dist/manifest.msg
+          rm -f signing_key.pem
+          if ! openssl dgst -sha256 -verify dist/pubkey.pem \
+                 -signature dist/manifest.sig dist/manifest.msg; then
+            echo "::error::Manifestets signatur går inte att verifiera med include/ota_pubkey.h"
+            exit 1
+          fi
+          MSIG=$(base64 -w0 dist/manifest.sig)
+          rm -f dist/pubkey.pem dist/manifest.msg dist/manifest.sig
 
           # min_spiffs.csv ger 1 966 080 byte per app-partition. Går binären
           # över taket misslyckas OTA på enheten, inte här — fånga det nu.
@@ -130,7 +149,8 @@ jobs:
             "url": "https://github.com/${{ github.repository }}/releases/download/$TAG/firmware.bin",
             "sha256": "$SHA",
             "size": $SIZE,
-            "sig": "$SIG"
+            "sig": "$SIG",
+            "manifest_sig": "$MSIG"
           }
           EOF
 
