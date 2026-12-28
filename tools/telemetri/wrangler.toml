@@ -38,6 +38,14 @@ MAIL_FROM = "LövGlöd <onboarding@resend.dev>"
 #   npx wrangler secret put RESEND_API_KEY   # veckobrevet (valfri)
 #   npx wrangler secret put MAIL_TO          # mottagare, kommaseparerat
 
+# Bromsar gissningar på ADMIN_TOKEN: inloggningar och Bearer-anrop, per
+# avsändare och Cloudflare-plats. namespace_id är vilket heltal som helst som
+# är unikt i kontot.
+[[ratelimits]]
+name = "LOGIN_LIMIT"
+namespace_id = "7301"
+simple = { limit = 5, period = 60 }
+
 [[d1_databases]]
 binding = "DB"
 database_name = "lovglod-telemetri"

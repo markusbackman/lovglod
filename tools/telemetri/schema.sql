@@ -42,3 +42,13 @@ CREATE TABLE IF NOT EXISTS events (
     detail      TEXT
 );
 CREATE INDEX IF NOT EXISTS events_lamp ON events (lamp_id, at);
+
+-- Inloggningar på översiktssidan. id är HMAC-SHA-256 av sessions-ID:t i
+-- cookien med ADMIN_TOKEN som nyckel; själva ID:t sparas inte, och ett nytt
+-- ADMIN_TOKEN gör alla rader oanvändbara. Utloggning tar bort raden, natten
+-- rensar utgångna.
+CREATE TABLE IF NOT EXISTS sessions (
+    id          TEXT PRIMARY KEY,
+    created     INTEGER NOT NULL,
+    expires     INTEGER NOT NULL
+);
