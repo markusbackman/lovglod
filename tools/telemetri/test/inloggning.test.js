@@ -57,11 +57,13 @@ describe("inloggningen", () => {
 
     const headers = { cookie: `lg_admin=${id}` };
     expect((await call("/v1/lampor", { headers })).status).toBe(200);
+    expect((await call("/v1/avbrott", { headers })).status).toBe(200);
 
     const out = await call("/logga-ut", { method: "POST", headers });
     expect(out.status).toBe(303);
     expect((await call("/v1/lampor", { headers })).status).toBe(401);
     expect((await call("/v1/handelser", { headers })).status).toBe(401);
+    expect((await call("/v1/avbrott", { headers })).status).toBe(401);
   });
 
   it("godtar inte lösenordet självt som cookie", async () => {

@@ -94,8 +94,8 @@ describe("nya lampor", () => {
 describe("rapportens kropp", () => {
   it("för stor kropp avvisas på Content-Length och vid läsning", async () => {
     // Med Content-Length (som lampan skickar): avvisas innan kroppen läses.
-    const big = JSON.stringify({ v: 2, id: hex(), pad: "x".repeat(9000) });
-    expect((await post(big)).status).toBe(413);
+    const big = JSON.stringify({ v: 2, id: hex(), pad: "x".repeat(32 * 1024) });
+    expect((await post(big, { "content-length": String(big.length) })).status).toBe(413);
 
     // Utan Content-Length (chunkad): läsningen avbryts efter gränsen.
     const bytes = new TextEncoder().encode(big);

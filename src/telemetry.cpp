@@ -3,6 +3,7 @@
 #include "config.h"
 #include "settings.h"
 #include "leds.h"
+#include "offlinelog.h"
 #include "shl.h"
 #include "testrigg.h"
 #include <WiFi.h>
@@ -27,6 +28,7 @@ uint8_t  gCount     = 0;
 uint32_t gDropped   = 0;              // händelser som föll ur en full kö
 bool     gStarted   = false;
 uint32_t gNextSend  = 0;
+uint32_t gSeenRecovery = 0;
 uint32_t gServerInterval = 0;         // ms, 0 = nivåns eget intervall
 bool     gServerOff = false;          // Worker:n bad oss vila till nästa omstart
 String   gStatus    = "Ingen rapport skickad än";
@@ -144,6 +146,7 @@ void build(JsonDocument &doc, bool full, bool support = false) {
         e["up"]   = gQueue[i].up;
         if (gQueue[i].detail.length()) e["detail"] = gQueue[i].detail;
     }
+    if (full && OfflineLog::hasData()) OfflineLog::toJson(doc["offline"].to<JsonObject>());
 }
 
 // Worker:n kan svara {"interval": sekunder, "enabled": false}. Båda gäller bara
@@ -171,6 +174,7 @@ bool preflight(uint32_t &t0) {
     crumb(ST_DNS);
     IPAddress ip;
     if (!WiFi.hostByName(TELEMETRY_HOST, ip)) {
+        OfflineLog::noteFailure(OfflineLog::Stage::Dns);
         gLastTrace += "dns misslyckades";
         gStatus = "Misslyckades (namnuppslag)";
         return false;
@@ -183,6 +187,7 @@ bool preflight(uint32_t &t0) {
         const bool ok = tcp.connect(ip, 443, 6000) == 1;
         tcp.stop();
         if (!ok) {
+            OfflineLog::noteFailure(OfflineLog::Stage::Server);
             gLastTrace += "tcp misslyckades";
             gStatus = "Misslyckades (TCP till " + ip.toString() + ")";
             return false;
@@ -200,6 +205,7 @@ bool preflight(uint32_t &t0) {
         if (!ok) tls.lastError(err, sizeof(err));
         tls.stop();
         if (!ok) {
+            OfflineLog::noteFailure(OfflineLog::Stage::Server);
             gLastTrace += String("tls misslyckades: ") + err;
             gStatus = String("Misslyckades (TLS: ") + err + ")";
             return false;
@@ -217,11 +223,6 @@ uint32_t interval() {
 }
 
 bool send(bool full, bool support = false) {
-    JsonDocument doc;
-    build(doc, full, support);
-    String body;
-    serializeJson(doc, body);
-
     gLastTrace = "";
     uint32_t t0 = millis();
     if (!preflight(t0)) {
@@ -240,6 +241,7 @@ bool send(bool full, bool support = false) {
     http.setConnectTimeout(6000);
     http.setReuse(false);
     if (!http.begin(secure, TELEMETRY_URL)) {
+        OfflineLog::noteFailure(OfflineLog::Stage::Server);
         crumb(ST_NONE);
         gStatus = "Kunde inte starta anropet";
         return false;
@@ -247,6 +249,22 @@ bool send(bool full, bool support = false) {
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-LovGlod-Key", TELEMETRY_KEY);
     http.addHeader("User-Agent", "LovGlod/" FW_VERSION);
+
+    if (full) OfflineLog::noteFirstReport();
+    String body;
+    bool includedOffline;
+    {
+        JsonDocument doc;
+        build(doc, full, support);
+        includedOffline = doc["offline"].is<JsonObject>();
+        const size_t bytes = measureJson(doc);
+        if (doc.overflowed() || !body.reserve(bytes) || serializeJson(doc, body) != bytes) {
+            http.end();
+            crumb(ST_NONE);
+            gStatus = "Kunde inte bygga rapporten";
+            return false;
+        }
+    }
 
     crumb(ST_POST);
     const int code = http.POST(body);
@@ -259,12 +277,15 @@ bool send(bool full, bool support = false) {
     gLastTrace += "svar " + String(millis() - t0) + " ms (" + String(code) + ")";
 
     if (code != 200 && code != 204) {
+        // Servern är nåbar när den ber oss vänta, så detta är inget avbrott.
+        if (code != 429) OfflineLog::noteFailure(OfflineLog::Stage::Server, code);
         gStatus = "Misslyckades (" + (code > 0 ? "HTTP " + String(code)
                                                  : String(HTTPClient::errorToString(code))) + ")";
         return false;
     }
 
     applyReply(reply);
+    if (full && includedOffline) OfflineLog::clear();
     if (full && gLastCrash.length()) {
         // Kraschen följde med som händelse i den här rapporten.
         Preferences p;
@@ -334,6 +355,12 @@ void event(const char *type, const String &detail) {
 
 void loop(bool inLiveWindow) {
     if (!available()) return;
+    const uint32_t recovery = OfflineLog::recoverySequence();
+    if (settings.telemetryExtended && recovery != gSeenRecovery) {
+        gSeenRecovery = recovery;
+        gStarted = true;
+        gNextSend = millis();
+    }
 
     // Knapparna går före allt annat: matchfönster, serverns paus, avstängningen
     // efter en krasch och inställningen. Den som trycker på "Skicka till

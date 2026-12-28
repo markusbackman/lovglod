@@ -103,6 +103,19 @@ h2::before { content: ""; flex: none; width: 7px; height: 26px; background: var(
 .events li:first-child { border-top: 0; padding-top: 0; }
 .events .when { font-size: 13px; color: var(--mut); }
 .empty { color: var(--mut); margin: 0; }
+.outages { list-style: none; margin: 0; padding: 0; }
+.outages > li { border-top: 1px solid var(--line); }
+.outages > li:first-child { border-top: 0; }
+.outage-link { display: block; width: 100%; padding: 12px 0; border: 0; background: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; }
+.outage-link:hover strong, .outage-link:focus-visible strong { text-decoration: underline; }
+.outage-meta { display: block; color: var(--mut); font-size: 13px; margin-top: 3px; }
+.outage-detail { margin: 0; padding: 12px 0; }
+.outage-detail summary { cursor: pointer; font-size: 15px; }
+.outage-detail h3 { font: 700 15px var(--body); margin: 16px 0 4px; }
+.outage-detail p { margin: 6px 0; }
+.outage-table { overflow-x: auto; }
+.outage-table th { text-align: left; white-space: nowrap; padding-right: 12px; }
 
 .detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
 .detail-head h3 { font: 700 30px/1 var(--disp); text-transform: uppercase; margin: 0; }
@@ -206,6 +219,9 @@ details td { padding: 2px 12px 2px 0; font-variant-numeric: tabular-nums; }
       <p class="empty" id="noLamps" hidden>Ingen lampa har hört av sig än. Den första rapporten kommer fem minuter efter att en lampa startat med v1.3.0 eller senare.</p>
     </div>
 
+    <h2>Avbrott</h2>
+    <div class="card" id="outages"></div>
+
     <section id="detail" hidden>
       <h2>Lampan</h2>
       <div class="card">
@@ -217,6 +233,8 @@ details td { padding: 2px 12px 2px 0; font-variant-numeric: tabular-nums; }
         </div>
         <h2 style="font-size:20px;margin-top:28px">Händelser</h2>
         <ul class="events" id="dEvents"></ul>
+        <h2 style="font-size:20px;margin-top:28px">Avbrott</h2>
+        <div id="dOutages"></div>
       </div>
     </section>
 
@@ -244,13 +262,21 @@ const BAD_RESETS = new Set(["brownout", "panic", "int_wdt", "task_wdt", "wdt"]);
 const RESET_SV = {
   poweron: "strömpåslag", sw: "omstart från koden", brownout: "brownout", panic: "krasch",
   int_wdt: "watchdog", task_wdt: "watchdog", wdt: "watchdog", ext: "extern reset",
-  deepsleep: "djupsömn", unknown: "okänd",
+  deepsleep: "djupsömn", nightly: "nattlig omstart", unknown: "okänd",
 };
 const EVENT_SV = {
   boot: "Startade", ota_ok: "Ny firmware kvitterad", ota_fail: "Uppdatering misslyckades",
   ota_rollback: "Firmware rullades tillbaka", support: "Skickade status till support",
 };
 const EVENT_KIND = { ota_ok: "good", ota_fail: "warn", ota_rollback: "crit", boot: "info", support: "info" };
+const OUTAGE_SV = {
+  no_ap: "WiFi-nätet hittades inte", auth_fail: "WiFi-anslutning eller lösenord nekades",
+  no_ip: "Ingen IP-adress (DHCP)", dns_fail: "DNS-uppslag misslyckades",
+  srv_fail: "Rapportservern svarade inte", disconnect: "WiFi-anslutningen bröts", unknown: "Okänd orsak",
+};
+const label = (labels, code) => typeof code === "string" && Object.hasOwn(labels, code)
+  ? labels[code] : labels.unknown;
+const outageCause = (code) => label(OUTAGE_SV, code);
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -327,10 +353,11 @@ try { selected = sessionStorage.getItem("lampa"); } catch {}
 
 async function load() {
   try {
-    const [l, e] = await Promise.all([api("/v1/lampor"), api("/v1/handelser")]);
+    const [l, e, o] = await Promise.all([api("/v1/lampor"), api("/v1/handelser"), api("/v1/avbrott")]);
     lamps = l;
     showApp();
     renderTiles(); renderLamps(); renderVersions(); renderEvents($("events"), e, true);
+    renderOutageOverview(o);
     $("fresh").textContent = `Uppdaterad ${new Date().toLocaleTimeString("sv-SE", { timeStyle: "short" })}`;
     if (selected && lamps.some((x) => x.id === selected)) openLamp(selected, false);
   } catch (err) {
@@ -436,8 +463,96 @@ function renderEvents(list, events, withLamp) {
   }));
 }
 
+const listOf = (value) => Array.isArray(value) ? value : [];
+const empty = (text) => el("p", { class: "empty", text });
+const seconds = (n) => !Number.isFinite(n) ? "–" : n < 60 ? `${n} s` : uptime(n);
+const ms = (n) => Number.isFinite(n) ? `${n.toLocaleString("sv-SE")} ms` : "–";
+const positive = (v) => Number.isFinite(v) && v > 0;
+const stamp = (s) => positive(s?.t) ? dateTime(s.t)
+  : positive(s?.boot) ? `start ${s.boot}, upptid ${seconds(s.up)}` : "–";
+const display = (v) => typeof v === "string" || Number.isFinite(v) ? v : "–";
+
+function outageSummary(o, withLamp) {
+  const title = withLamp ? `${lampName({ id: o.lamp_id, name: o.name })} · ` : "";
+  const badges = [
+    o.portal_entered && el("span", { class: "tag", text: "Setup-läge" }),
+    o.portal_opened && el("span", { class: "tag", text: "Portalen öppnad" }),
+    o.wifi_changed && el("span", { class: "tag", text: "WiFi ändrat" }),
+  ].filter(Boolean);
+  return [
+    el("strong", { text: title + outageCause(o.cause) }),
+    ...badges,
+    el("span", { class: "outage-meta",
+      text: `Slut ${dateTime(o.ended_at)} · ${o.duration_s == null ? "Okänd längd" : seconds(o.duration_s)} · ${o.restarts} omstarter` }),
+  ];
+}
+
+function renderOutageOverview(outages) {
+  $("outages").replaceChildren(outages.length ? el("ul", { class: "outages" }, ...outages.map((o) => {
+    const button = el("button", { type: "button", class: "outage-link" }, ...outageSummary(o, true));
+    button.addEventListener("click", () => openLamp(o.lamp_id, true, o.id));
+    return el("li", {}, button);
+  })) : empty("Inga avbrott rapporterade än."));
+}
+
+function outageTable(title, headers, rows, fallback) {
+  return [el("h3", { text: title }), rows.length ? el("div", { class: "outage-table" },
+    el("table", {},
+      el("thead", {}, el("tr", {}, ...headers.map((text) => el("th", { scope: "col", text })))),
+      el("tbody", {}, ...rows.map((row) => el("tr", {}, ...row.map((value) =>
+        el("td", { text: display(value) }))))))) : empty(fallback)];
+}
+
+function outageBreakdown(o) {
+  let data;
+  try { data = JSON.parse(o.body); } catch {}
+  if (data?.v !== 1) return [empty("Avbrottsloggen går inte att läsa.")];
+  const setup = data.setup, recovery = data.recovery;
+  const merged = Object.keys(OUTAGE_SV).filter((key) => positive(data.merged?.[key]))
+    .map((key) => `${outageCause(key)}: ${data.merged[key]}`);
+  return [
+    el("p", { text: `Start: ${stamp({ t: data.startedAt || o.started_at, boot: o.started_boot, up: o.started_up })}` }),
+    ...outageTable("Misslyckade försök", ["Steg", "Kod", "Antal", "Första", "Senaste", "Signal", "Kanal", "AP-hash"],
+      listOf(data.failures).filter(Boolean).map((f) => [
+        outageCause(f.stage), f.reason, f.count, stamp(f.first), stamp(f.last),
+        Number.isFinite(f.rssi) ? `${f.rssi} dBm` : null, f.channel, f.apHash,
+      ]), "Inga enskilda felgrupper kvar."),
+    el("p", { text: `Sammanslagna försök: ${merged.join(" · ") || "inga"} · Sammanslagna eller saknade poster: ${o.dropped}` }),
+    ...outageTable("Brutna anslutningar", ["När", "Kod", "Tid ansluten"],
+      listOf(data.disconnects).filter(Boolean).map((d) => [stamp(d), d.reason, seconds(d.wasUpSec)]),
+      "Inga brutna anslutningar registrerade."),
+    ...outageTable("Omstarter", ["Startnummer", "Resetorsak", "När"],
+      listOf(data.restarts).filter(Boolean).map((r) => [
+        r.boot, label(RESET_SV, r.reset), stamp(r),
+      ]), "Inga enskilda omstarter registrerade."),
+    el("h3", { text: "Setup-läge" }),
+    setup ? el("p", { text: `Start: ${stamp({ t: setup.enteredT, boot: setup.enteredBoot, up: setup.enteredUp })} · Nya försök: ${display(setup.retryCount)} · Portalen öppnad: ${o.portal_opened} gånger · WiFi ändrat: ${o.wifi_changed ? "ja" : "nej"}` })
+      : empty("Inget setup-läge registrerat."),
+    el("h3", { text: "Återanslutning" }),
+    recovery ? el("p", { text: `${recovery.via === "portal_changed" ? "Ändrat WiFi" : "Sparat WiFi"} · Anslutning: ${ms(recovery.joinMs)} · IP-adress: ${ms(recovery.ipMs)} · Från IP-adress till rapport: ${ms(recovery.firstReportMs)}` })
+      : empty("Ingen återanslutning registrerad."),
+    recovery?.apHash ? el("p", { text: `AP-hash: ${display(recovery.apHash)} · Kanal: ${display(recovery.channel)} · Signal: ${display(recovery.rssi)} dBm` }) : null,
+  ];
+}
+
+function renderLampOutages(outages, opened) {
+  $("dOutages").replaceChildren(outages.length ? el("ul", { class: "outages" }, ...outages.map((o) => {
+    const details = el("details", { class: "outage-detail", "data-outage": o.id },
+      el("summary", {}, ...outageSummary(o, false)));
+    const render = () => {
+      if (details.open && details.childElementCount === 1)
+        details.append(el("div", {}, ...outageBreakdown(o)));
+    };
+    details.open = opened.has(String(o.id));
+    render();
+    details.addEventListener("toggle", render);
+    return el("li", {}, details);
+  })) : empty("Inga avbrott rapporterade för lampan."));
+}
+
 // ── En lampa ────────────────────────────────────────────────────────────────
-async function openLamp(id, scroll) {
+async function openLamp(id, scroll, outageId = null) {
+  const sameLamp = selected === id;
   selected = id;
   try { sessionStorage.setItem("lampa", id); } catch {}
   for (const tr of $("lamps").querySelectorAll("tbody tr"))
@@ -456,15 +571,28 @@ async function openLamp(id, scroll) {
     fact("Senaste omstart", RESET_SV[l.reset] ?? l.reset ?? "–"),
     fact("Fel mot SHL sedan start", l.shl_err != null ? String(l.shl_err) : "–"),
   );
-  if (scroll) $("detail").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (!sameLamp) $("dOutages").replaceChildren(empty("Hämtar avbrott…"));
+  if (scroll && outageId == null) $("detail").scrollIntoView({ behavior: "smooth", block: "start" });
 
   let d;
-  try { d = await api(`/v1/lampor/${encodeURIComponent(id)}`); } catch { return; }
+  try { d = await api(`/v1/lampor/${encodeURIComponent(id)}`); } catch {
+    if (selected === id) $("dOutages").replaceChildren(empty("Kunde inte hämta avbrotten."));
+    return;
+  }
   if (selected !== id) return;
   const reps = d.reports.slice().reverse();
   lineChart($("cRssi"), reps.filter((r) => r.rssi != null).map((r) => ({ t: r.received_at, v: r.rssi })), (v) => `${v} dBm`);
   lineChart($("cHeap"), reps.filter((r) => r.min_heap != null).map((r) => ({ t: r.received_at, v: Math.round(r.min_heap / 1024) })), (v) => `${v} kB`);
   renderEvents($("dEvents"), d.events, false);
+  const opened = new Set(Array.from($("dOutages").querySelectorAll("details[open]"), (n) => n.dataset.outage));
+  if (outageId != null) opened.add(String(outageId));
+  renderLampOutages(d.outages, opened);
+  if (outageId != null) {
+    const target = Array.from($("dOutages").querySelectorAll("details"))
+      .find((n) => n.dataset.outage === String(outageId));
+    target?.querySelector("summary").focus({ preventScroll: true });
+    (target ?? $("detail")).scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
 // En serie per diagram: rubriken namnger den, så ingen förklaringsruta behövs.

@@ -45,6 +45,28 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_lamp ON events (lamp_id, at);
 
+-- Ett kvitterat WiFi-avbrott per startpunkt, även om rapporten skickas igen.
+CREATE TABLE IF NOT EXISTS outages (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    lamp_id         TEXT    NOT NULL,
+    report_id       INTEGER NOT NULL,
+    started_boot    INTEGER NOT NULL,
+    started_up      INTEGER NOT NULL,
+    started_at      INTEGER,
+    ended_at        INTEGER NOT NULL,
+    duration_s      INTEGER,
+    cause           TEXT    NOT NULL,
+    restarts        INTEGER NOT NULL DEFAULT 0,
+    portal_entered  INTEGER NOT NULL DEFAULT 0,
+    portal_opened   INTEGER NOT NULL DEFAULT 0,
+    wifi_changed    INTEGER NOT NULL DEFAULT 0,
+    dropped         INTEGER NOT NULL DEFAULT 0,
+    body            TEXT    NOT NULL,
+    UNIQUE (lamp_id, started_boot, started_up)
+);
+CREATE INDEX IF NOT EXISTS outages_lamp ON outages (lamp_id, ended_at);
+CREATE INDEX IF NOT EXISTS outages_ended ON outages (ended_at);
+
 -- Inloggningar på översiktssidan. id är HMAC-SHA-256 av sessions-ID:t i
 -- cookien med ADMIN_TOKEN som nyckel; själva ID:t sparas inte, och ett nytt
 -- ADMIN_TOKEN gör alla rader oanvändbara. Utloggning tar bort raden, natten

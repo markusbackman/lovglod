@@ -30,6 +30,7 @@
 #include "shl.h"
 #include "updater.h"
 #include "netcheck.h"
+#include "offlinelog.h"
 #include "telemetry.h"
 #include "testrigg.h"
 #include "vakthund.h"
@@ -528,6 +529,7 @@ static void handleSerialKey(char c) {
                 Logg.printf("      datakälla:   %s\n", Shl::apiBaseUrl().c_str());
             Logg.printf("      nästa match: %s\n", status.nextGame.c_str());
             Logg.printf("      senaste:     %s\n", status.lastResult.c_str());
+            Logg.println(OfflineLog::summary());
             break;
 
         case 'd': case 'D':
@@ -1293,7 +1295,7 @@ static void endPushMode() {
 // ── WiFi ────────────────────────────────────────────────────────────────────
 static bool gWifiFaked = false;       // ansluter till testriggens döda nät
 
-static void beginConnect() {
+static void beginConnect(bool portalRetry = false) {
     Testrigg::mark("wifi_start");
     Logg.printf("[wifi] ansluter till \"%s\"\n", settings.wifiSsid.c_str());
     Portal::stop();
@@ -1311,6 +1313,7 @@ static void beginConnect() {
     // Testriggens "#wifi drop": anslut till ett nät som inte finns, precis som
     // när routern är borta. Loopen byter till det riktiga när tiden gått ut.
     gWifiFaked = Testrigg::wifiHeld();
+    OfflineLog::beginConnect(settings.wifiSsid, portalRetry);
     if (gWifiFaked) WiFi.begin(Testrigg::kDeadSsid, "testrigg");
     else            WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPass.c_str());
 
@@ -1330,6 +1333,7 @@ static void enterPortal(bool credentialsFailed) {
     // Samma skäl som i beginConnect(): softAP() startar radion, och listen står
     // kvar fulltänd från uppstartsflödet när den gör det.
     gPortalRetry = credentialsFailed;
+    if (credentialsFailed) OfflineLog::noteSetup();
     Leds::setMode(credentialsFailed ? LED_PORTAL_RETRY : LED_PORTAL);
     Leds::blank();
 
@@ -1340,6 +1344,7 @@ static void enterPortal(bool credentialsFailed) {
 }
 
 static void goOnline() {
+    OfflineLog::noteOnline();
     Testrigg::mark("wifi");
     Logg.printf("[wifi] ansluten, IP %s\n", WiFi.localIP().toString().c_str());
     gWifiEverUp = true;               // halva friskkriteriet, se B5
@@ -1570,6 +1575,8 @@ void setup() {
 
     settings.load();
     settings.noteBoot(esp_reset_reason() == ESP_RST_POWERON, status.resetAbnormal);
+    OfflineLog::begin(settings.bootCount, esp_reset_reason(), gNightlyBoot);
+    WiFi.onEvent(OfflineLog::wifiEvent);
     Logg.printf("[boot] start nr %lu, %lu onormala omstarter sedan strömpåslag\n",
                   (unsigned long)settings.bootCount, (unsigned long)settings.abnormalBoots);
     Logg.printf("[boot] lampans kod: %s\n", settings.supportCode().c_str());
@@ -1619,7 +1626,10 @@ void loop() {
     // det anslutningen hen väntar på.
     if (gDemoIdx >= 0) {
         if (gState == AppState::Portal && Portal::credentialsSubmitted()) demoOff();
-        else return;
+        else {
+            OfflineLog::loop(gInLiveWindow || insideLiveWindow());
+            return;
+        }
     }
 
     switch (gState) {
@@ -1629,11 +1639,13 @@ void loop() {
                 // "Routern" är tillbaka. Byt nät utan att börja om tidsgränsen.
                 gWifiFaked = false;
                 WiFi.disconnect(false, false);
+                OfflineLog::beginConnect(settings.wifiSsid, false);
                 WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPass.c_str());
             }
             if (WiFi.status() == WL_CONNECTED) {
                 goOnline();
             } else if (millis() - gConnectStarted > WIFI_CONNECT_TIMEOUT_MS) {
+                OfflineLog::connectTimedOut();
                 WiFi.disconnect(true);
                 // Vi kom hit med sparade uppgifter som inte gick igenom.
                 enterPortal(true);
@@ -1649,7 +1661,7 @@ void loop() {
             // Annars: prova sparade uppgifter igen med jämna mellanrum. Routern
             // kan ha varit nere när lampan startade.
             else if (settings.hasWifi() && millis() - gPortalSince > PORTAL_RETRY_MS) {
-                beginConnect();
+                beginConnect(gPortalRetry);
             }
             break;
 
@@ -1814,4 +1826,5 @@ void loop() {
         default:
             break;
     }
+    OfflineLog::loop(insideLiveWindow() || (gInLiveWindow && (gState == AppState::Online || pushActive())));
 }

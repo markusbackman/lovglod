@@ -28,6 +28,10 @@ Har du driftsatt en egen, byt värdnamnet där eller sätt det som byggflagga,
 `-DTELEMETRY_HOST='"lovglod-telemetri.<konto>.workers.dev"'`. `TELEMETRY_URL`
 byggs av värdnamnet och kan också sättas för sig; båda har `#ifndef`-skydd.
 
+På en befintlig installation: kör `schema.sql` mot D1 igen innan du
+driftsätter Worker-versionen med avbrottslogg. Det lägger till saknade tabeller
+och index utan att skriva om tidigare rapporter.
+
 ## Översiktssidan
 
 `https://lovglod-telemetri.lovglod.workers.dev/` visar flottan: hur många
@@ -39,6 +43,11 @@ Inloggningar och Bearer-anrop är begränsade till fem i minuten per avsändare
 (`LOGIN_LIMIT` i `wrangler.toml`); fler får svar 429. Sidan själv använder
 sessionen och räknas inte. Byter du `ADMIN_TOKEN` blir alla gamla sessioner
 ogiltiga, och alla måste logga in igen.
+
+**Avbrott** visar rapporterade WiFi- och rapportserveravbrott, med vanligaste
+felsteg, uppskattad längd, omstarter och åtgärder i setup-läget. Välj en rad
+för detaljerna. Om starttiden saknas och avbrottet började före senaste
+omstarten kan den tidigaste kända händelsen bara ge en minsta längd.
 
 En lampa räknas som **tyst** efter två missade rapporter: 12 timmar för en
 lampa med utökad statistik, 48 timmar för en med bara grunden. **Titta** betyder onormala omstarter, brownout, krasch eller
@@ -128,6 +137,7 @@ Lokalt: `npx wrangler dev --test-scheduled` och sedan
 curl -H "Authorization: Bearer $ADMIN_TOKEN" https://…/v1/lampor
 curl -H "Authorization: Bearer $ADMIN_TOKEN" https://…/v1/lampor/<id>
 curl -H "Authorization: Bearer $ADMIN_TOKEN" https://…/v1/handelser       # de 50 senaste händelserna
+curl -H "Authorization: Bearer $ADMIN_TOKEN" https://…/v1/avbrott        # de 100 senaste avbrotten
 ```
 
 Eller direkt i SQL:
@@ -136,6 +146,12 @@ Eller direkt i SQL:
 npx wrangler d1 execute lovglod-telemetri --remote --command \
   "SELECT name, fw, datetime(last_seen,'unixepoch') FROM lamps"
 ```
+
+## Testa Worker:n
+
+`npm test` med Node.js 24 eller senare kör Worker- och avbrottstesterna
+lokalt utan Cloudflare-konto. Kör bara avbrottstesterna med
+`node --test test/outages.node.mjs`.
 
 ## Nivåer
 
