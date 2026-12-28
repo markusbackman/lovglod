@@ -68,6 +68,8 @@ def test_lampans_egna_namn_slapps_in(guard, host):
 @pytest.mark.parametrize("host", [
     "", "mallory.example", "lovglod.mallory.example", "lovglod.local.mallory.example",
     f"{IP}.nip.io", "192.168.1.38", f"{IP}:8080", "xlovglod.local",
+    # Publika toppdomäner som liknar routrarnas: vem som helst kan köpa namnet.
+    "lovglod.box", "lovglod.router", "lovglod.home.example",
 ])
 def test_dns_rebinding_avvisas(guard, host):
     assert not guard("host", host, IP, NAME)

@@ -45,10 +45,11 @@ bool hostAllowed(const std::string &host, const std::string &localIp,
     const std::string name = lower(hostname);
     if (name.empty()) return false;
     if (h == name) return true;
-    // Routrarnas egna domäner för DHCP-namn. En publik domän går inte att
-    // registrera under någon av dem, så rebinding når inte hit.
+    // Routrarnas egna domäner för DHCP-namn. Ingen av dem går att registrera
+    // publikt (fritz.box ägs av AVM), så rebinding når inte hit. Inte .box
+    // eller andra publika toppdomäner: lovglod.box kan vem som helst köpa.
     for (const char *suffix : {".local", ".lan", ".home", ".home.arpa", ".localdomain",
-                               ".fritz.box", ".box", ".router"}) {
+                               ".fritz.box"}) {
         if (h == name + suffix) return true;
     }
     return false;
