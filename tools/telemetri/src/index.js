@@ -84,6 +84,7 @@ async function report(request, env, ctx) {
   if (lamp && now - lamp.last_seen < gap) return json({ error: "för tätt" }, 429);
   // Ett nytt ID tar sin plats under taket i samma sats som räknar, så att
   // samtidiga rapporter inte delar på den sista. Raden fylls i nedan.
+  let slotRow;
   if (!lamp) {
     const slot = await env.DB.prepare(
       `INSERT INTO lamps (id, first_seen, last_seen)
@@ -91,6 +92,7 @@ async function report(request, env, ctx) {
        ON CONFLICT (id) DO NOTHING`
     ).bind(r.id, now, now - 3600, NEW_LAMPS_PER_HOUR).run();
     if (!slot.meta.changes) return json({ error: "för många nya" }, 429);
+    slotRow = slot.meta.last_row_id;
   }
 
   const ins = await env.DB.prepare(
@@ -134,10 +136,12 @@ async function report(request, env, ctx) {
 
   // Första rapporten från ett okänt ID: säg till, upp till taket per dygn.
   // Skickas efter svaret, så lampan väntar aldrig på ntfy eller mejlen.
+  // Platsen räknas på radens ordning, inte på hur många som hunnit in, så att
+  // exakt en lampa blir den som utlöser sammanfattningen.
   if (!lamp) {
     ctx.waitUntil(
-      env.DB.prepare("SELECT COUNT(*) AS n, SUM(first_seen > ?) AS day FROM lamps")
-        .bind(now - 86400).first()
+      env.DB.prepare("SELECT COUNT(*) AS n, SUM(first_seen > ?1 AND rowid <= ?2) AS day FROM lamps")
+        .bind(now - 86400, slotRow).first()
         .then((c) => {
           const day = c?.day ?? 1;
           if (day <= NEW_LAMP_SIGNALS_PER_DAY) return newLamp(env, r, c?.n ?? 1);

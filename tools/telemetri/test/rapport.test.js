@@ -99,7 +99,8 @@ test("samtidiga första rapporter delar inte på samma plats under taket", async
   assert.equal(res.filter((r) => r.status === 200).length, 20);
   assert.equal(await count("SELECT COUNT(*) AS n FROM lamps"), 20);
   assert.equal(await count("SELECT COUNT(*) AS n FROM reports"), 20);
-  assert.ok(pushes.length <= 11);
+  assert.equal(pushes.filter((p) => p.title.startsWith("Ny LövGlöd")).length, 10);
+  assert.equal(pushes.filter((p) => p.title === "Många nya LövGlöd").length, 1);
 });
 
 test("en riktig lampa som slår i taket registreras när den försöker igen", async () => {
