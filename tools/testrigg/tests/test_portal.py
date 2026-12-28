@@ -115,8 +115,10 @@ def test_installningarna_tur_och_retur(web, lamp, note):
     nvs_before = lamp.try_cmd("settings") if lamp.has_protocol() else None
     for f in before:
         assert f["method"] == "POST"
+        # Som webbläsaren skickar formuläret: med lampans egen Origin.
         code, _ = web.call("/settings", urlencode(f["fields"]).encode(),
-                           "application/x-www-form-urlencoded")
+                           "application/x-www-form-urlencoded",
+                           headers={"Origin": web.base, "Referer": web.base + "/"})
         assert code == 303, f"/settings svarade {code}"
         time.sleep(0.5)
     after = snapshot()
@@ -129,3 +131,36 @@ def test_installningarna_tur_och_retur(web, lamp, note):
                    if nvs_after and nvs_before[k] != nvs_after.get(k)}
         assert not changed, f"inställningarna ändrades: {changed}"
     note(f"{len(before)} formulär, {sum(len(f['fields']) for f in before)} fält tillbaka oförändrade")
+
+
+def test_annan_webbplats_kan_inte_styra_lampan(web, lamp, note):
+    """CSRF och DNS-rebinding: ett dolt formulär på mallory.example postar ny
+    uppdateringskälla och "Sök uppdatering nu". Lampan ska svara 403 och inget
+    ska ändras. /forget prövas inte: går den igenom tappar riggen lampan."""
+    nvs_before = lamp.try_cmd("settings") if lamp.has_protocol() else None
+    form = "application/x-www-form-urlencoded"
+    evil = urlencode({"bright": "1", "otasrc": "https://mallory.example/m.json"}).encode()
+    attempts = [
+        ("/settings", evil, {"Origin": "https://mallory.example"}),
+        ("/settings", evil, {"Origin": "null"}),
+        ("/settings", evil, {"Referer": "https://mallory.example/m.html"}),
+        ("/settings", evil, {"Host": "mallory.example"}),
+        ("/update", b"", {"Origin": "https://mallory.example"}),
+        ("/testrigg?on=1", b"", {"Origin": "https://mallory.example"}),
+    ]
+    for path, body, hdrs in attempts:
+        code, _ = web.call(path, body, form, headers=hdrs)
+        assert code == 403, f"{path} med {hdrs} svarade {code}"
+    # DNS-rebinding läser också: sidorna ska inte visas under en annan domän.
+    for path in ("/", "/debug"):
+        code, _ = web.call(path, headers={"Host": "mallory.example"})
+        assert code == 403, f"GET {path} under mallory.example svarade {code}"
+    # WiFi byts bara i setup-portalen, oavsett avsändare.
+    code, _ = web.call("/save", urlencode({"ssid": "mallory", "pass": "x"}).encode(), form)
+    assert code == 404, f"/save svarade {code} i stationsläget"
+    if nvs_before is not None:
+        nvs_after = lamp.try_cmd("settings")
+        changed = {k: (nvs_before[k], nvs_after.get(k)) for k in nvs_before
+                   if nvs_after and nvs_before[k] != nvs_after.get(k)}
+        assert not changed, f"inställningarna ändrades: {changed}"
+    note(f"{len(attempts)} POST från annan webbplats avvisade")
