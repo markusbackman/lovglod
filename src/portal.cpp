@@ -307,8 +307,7 @@ void handleSetup() {
 }
 
 void handleSave() {
-    // Bara setup-nätet: på hemnätet skulle ett nytt, aldrig provat nät som inte
-    // svarar annars öppna setup-nätet igen (se wifiVerified).
+    // Bara setup-portalen byter WiFi. Online gör "Glöm WiFi" samma sak i två steg.
     if (apOnly()) return;
     if (!server.hasArg("ssid")) { server.send(400, "text/plain", "ssid saknas"); return; }
     // Portalen visar inte WiFi-formuläret förrän listen är vald; det här fångar
