@@ -17,12 +17,19 @@
 import page from "./dashboard.html";
 import logo from "./logo.svg";
 import icon from "./icon.svg";
-import { mail, newLamp, weekly } from "./brev.js";
+import { mail, manyNewLamps, newLamp, weekly } from "./brev.js";
 
 const MAX_BODY = 8 * 1024;
 const MIN_GAP_S = 5 * 60;          // en lampa rapporterar var 6:e timme eller dygn; tätare än så är fel
 const SUPPORT_GAP_S = 60;          // ...utom när ägaren tryckt "Skicka till support"
 const MAX_EVENTS = 32;
+// Nyckeln är publik och ID:t väljer avsändaren, så spärren per ID hindrar inte
+// någon som hittar på nya. Därför tak för hela flottan, utan att läsa IP:n:
+// så många nya ID per timme tas emot, resten får 429 och försöker igen senare
+// (lampan om 30 minuter, med kön kvar). Och så många signaler om nya lampor
+// per dygn; den efter taket blir en sammanfattning, sedan tyst.
+const NEW_LAMPS_PER_HOUR = 20;
+const NEW_LAMP_SIGNALS_PER_DAY = 10;
 const ID_RE = /^[0-9a-f]{16}$/;
 const WEEKLY_CRON = "41 5 * * 1";  // måndag 06:41/07:41 svensk tid, se wrangler.toml
 
@@ -35,11 +42,36 @@ const json = (data, status = 200) =>
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : null);
 const int = (v) => (Number.isFinite(v) ? Math.trunc(v) : null);
 
+// Läser högst max byte och ger upp direkt efter, i stället för att först ta
+// emot hela kroppen. null = för stor.
+async function readBody(request, max) {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && !(Number(declared) <= max)) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const buf = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) { buf.set(c, at); at += c.byteLength; }
+  return new TextDecoder().decode(buf);
+}
+
 async function report(request, env, ctx) {
   if (request.headers.get("x-lovglod-key") !== env.LAMP_KEY) return json({ error: "nyckel" }, 401);
 
-  const raw = await request.text();
-  if (raw.length > MAX_BODY) return json({ error: "för stor" }, 413);
+  const raw = await readBody(request, MAX_BODY);
+  if (raw === null) return json({ error: "för stor" }, 413);
 
   let r;
   try { r = JSON.parse(raw); } catch { return json({ error: "inte json" }, 400); }
@@ -50,6 +82,18 @@ async function report(request, env, ctx) {
   const lamp = await env.DB.prepare("SELECT last_seen FROM lamps WHERE id = ?").bind(r.id).first();
   const gap = r.support === true ? SUPPORT_GAP_S : MIN_GAP_S;
   if (lamp && now - lamp.last_seen < gap) return json({ error: "för tätt" }, 429);
+  // Ett nytt ID tar sin plats under taket i samma sats som räknar, så att
+  // samtidiga rapporter inte delar på den sista. Raden fylls i nedan.
+  let slotRow;
+  if (!lamp) {
+    const slot = await env.DB.prepare(
+      `INSERT INTO lamps (id, first_seen, last_seen)
+       SELECT ?1, ?2, ?2 WHERE (SELECT COUNT(*) FROM lamps WHERE first_seen > ?3) < ?4
+       ON CONFLICT (id) DO NOTHING`
+    ).bind(r.id, now, now - 3600, NEW_LAMPS_PER_HOUR).run();
+    if (!slot.meta.changes) return json({ error: "för många nya" }, 429);
+    slotRow = slot.meta.last_row_id;
+  }
 
   const ins = await env.DB.prepare(
     `INSERT INTO reports (lamp_id, received_at, fw, beta, up, boots, bad_boots, reset,
@@ -90,12 +134,19 @@ async function report(request, env, ctx) {
   );
   await env.DB.batch(stmts);
 
-  // Första rapporten från ett okänt ID: säg till. Skickas efter svaret, så
-  // lampan väntar aldrig på ntfy eller mejlen.
+  // Första rapporten från ett okänt ID: säg till, upp till taket per dygn.
+  // Skickas efter svaret, så lampan väntar aldrig på ntfy eller mejlen.
+  // Platsen räknas på radens ordning, inte på hur många som hunnit in, så att
+  // exakt en lampa blir den som utlöser sammanfattningen.
   if (!lamp) {
     ctx.waitUntil(
-      env.DB.prepare("SELECT COUNT(*) AS n FROM lamps").first()
-        .then((c) => newLamp(env, r, c?.n ?? 1))
+      env.DB.prepare("SELECT COUNT(*) AS n, SUM(first_seen > ?1 AND rowid <= ?2) AS day FROM lamps")
+        .bind(now - 86400, slotRow).first()
+        .then((c) => {
+          const day = c?.day ?? 1;
+          if (day <= NEW_LAMP_SIGNALS_PER_DAY) return newLamp(env, r, c?.n ?? 1);
+          if (day === NEW_LAMP_SIGNALS_PER_DAY + 1) return manyNewLamps(env, NEW_LAMP_SIGNALS_PER_DAY, c?.n ?? day);
+        })
     );
   }
 

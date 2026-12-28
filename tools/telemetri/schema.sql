@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS lamps (
     last_seen   INTEGER NOT NULL,
     last_report INTEGER                    -- reports.id
 );
+-- Taket för nya lampor per timme och dygn räknar på first_seen, se index.js.
+CREATE INDEX IF NOT EXISTS lamps_first_seen ON lamps (first_seen);
 
 -- Varje hälsorapport. De vanligaste fälten har egna kolumner så att de går att
 -- fråga på; hela rapporten ligger kvar i body för det som tillkommer senare.
