@@ -1566,6 +1566,16 @@ static void serviceNightlyRestart() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Räknaren för snabba strömpåslag nollas efter SETUP_POWER_WINDOW_MS i drift,
+// i en egen task: loop() kan stå still i flera sekunder (syncTime, hämtningar),
+// och då skulle ett vanligt strömavbrott annars räknas som snabbt.
+static void quickPowerTask(void *) {
+    const uint32_t up = millis();
+    if (up < SETUP_POWER_WINDOW_MS) vTaskDelay(pdMS_TO_TICKS(SETUP_POWER_WINDOW_MS - up));
+    settings.clearQuickPowerOns();
+    vTaskDelete(nullptr);
+}
+
 void setup() {
     const uint8_t bod = raiseBrownoutLevel();
     // Testriggens #pixels-rad är upp till ~920 tecken, och loopen kan stå i
@@ -1634,10 +1644,11 @@ void setup() {
     if (!settings.hasWifi())  enterPortal(PortalWhy::NoWifi);
     else if (setupRequested)  enterPortal(PortalWhy::Requested);
     else                      beginConnect();
+    if (settings.quickPowerOns)
+        xTaskCreate(quickPowerTask, "qpower", 4096, nullptr, 1, nullptr);
 }
 
 void loop() {
-    if (settings.quickPowerOns && millis() > SETUP_POWER_WINDOW_MS) settings.clearQuickPowerOns();
     VAKT_AT("portal");
     Portal::loop();
     VAKT_AT("ota-validering");

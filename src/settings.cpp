@@ -149,7 +149,7 @@ void Settings::noteBoot(bool poweredOn, bool abnormal) {
     prefs.begin(NS, /*readOnly=*/false);
     prefs.putULong("boots", bootCount);
     prefs.putULong("badboots", abnormalBoots);
-    prefs.putUChar("qpower", quickPowerOns);
+    if (poweredOn) prefs.putUChar("qpower", quickPowerOns);
     prefs.end();
 }
 
@@ -157,9 +157,11 @@ void Settings::clearQuickPowerOns() {
     if (!quickPowerOns) return;
     quickPowerOns = 0;
     gWrites++;
-    prefs.begin(NS, /*readOnly=*/false);
-    prefs.putUChar("qpower", 0);
-    prefs.end();
+    // Egen instans: anropas från en egen task, samtidigt som loop() kan skriva.
+    Preferences p;
+    p.begin(NS, /*readOnly=*/false);
+    p.putUChar("qpower", 0);
+    p.end();
 }
 
 void Settings::noteWifiVerified() {
