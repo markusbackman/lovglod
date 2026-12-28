@@ -92,6 +92,16 @@ test("1000 nya ID från samma avsändare: nästan alla 429, signalerna har tak",
   assert.equal(pushes.at(-1).title, "Många nya LövGlöd");
 });
 
+test("samtidiga första rapporter delar inte på samma plats under taket", async () => {
+  const res = await Promise.all(Array.from({ length: 200 }, () => report(id())));
+  await Promise.all(res.map((r) => r.arrayBuffer()));
+  await settle();
+  assert.equal(res.filter((r) => r.status === 200).length, 20);
+  assert.equal(await count("SELECT COUNT(*) AS n FROM lamps"), 20);
+  assert.equal(await count("SELECT COUNT(*) AS n FROM reports"), 20);
+  assert.ok(pushes.length <= 11);
+});
+
 test("en riktig lampa som slår i taket registreras när den försöker igen", async () => {
   for (let i = 0; i < 20; i++) assert.equal((await report(id())).status, 200);
   const real = id();

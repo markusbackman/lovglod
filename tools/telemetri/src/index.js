@@ -82,10 +82,15 @@ async function report(request, env, ctx) {
   const lamp = await env.DB.prepare("SELECT last_seen FROM lamps WHERE id = ?").bind(r.id).first();
   const gap = r.support === true ? SUPPORT_GAP_S : MIN_GAP_S;
   if (lamp && now - lamp.last_seen < gap) return json({ error: "för tätt" }, 429);
+  // Ett nytt ID tar sin plats under taket i samma sats som räknar, så att
+  // samtidiga rapporter inte delar på den sista. Raden fylls i nedan.
   if (!lamp) {
-    const fresh = await env.DB.prepare("SELECT COUNT(*) AS n FROM lamps WHERE first_seen > ?")
-      .bind(now - 3600).first();
-    if ((fresh?.n ?? 0) >= NEW_LAMPS_PER_HOUR) return json({ error: "för många nya" }, 429);
+    const slot = await env.DB.prepare(
+      `INSERT INTO lamps (id, first_seen, last_seen)
+       SELECT ?1, ?2, ?2 WHERE (SELECT COUNT(*) FROM lamps WHERE first_seen > ?3) < ?4
+       ON CONFLICT (id) DO NOTHING`
+    ).bind(r.id, now, now - 3600, NEW_LAMPS_PER_HOUR).run();
+    if (!slot.meta.changes) return json({ error: "för många nya" }, 429);
   }
 
   const ins = await env.DB.prepare(
