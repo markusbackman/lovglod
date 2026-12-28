@@ -255,12 +255,22 @@ starta om. Heapen ska komma tillbaka efteråt.
 - WiFi borta i 20 s (`#wifi drop`). Lampan ansluter till ett nät som inte
   finns, som när routern är nere, och ska hitta tillbaka utan att gå till
   portalen.
-- WiFi borta längre än tidsgränsen (`slow`). Lampan ska visa röd portalpuls
+- WiFi borta längre än tidsgränsen (`slow`). Lampan ska visa röd puls
   och sedan lyckas med ett nytt försök.
 - Panik, abort, och vakthunden som tar en rendertask som står still på
   låset — samma väg som ett `show()` som hänger. Efter varje omstart ska
   lampan veta varför (`reset`), räkna den som onormal och komma online igen.
 - Fem omstarter i rad med inställningarna orörda.
+
+`test_setupnatet.py` (`smoke`): det öppna setup-nätet får inte gå att nå
+utifrån huset.
+
+- WiFi borta längre än tidsgränsen, när nätet har fungerat: röd puls och nya
+  försök mot det sparade nätet, men inget `AP igång` och `ap` falsk hela
+  tiden. Lampan hittar tillbaka själv.
+- `/save` från hemnätet ger 404 (`portal`).
+- Tre snabba strömpåslag öppnar setup-nätet, ett ensamt gör det inte
+  (`power`, kräver plugg och serieport).
 
 ### `power`
 `test_power.py`, kräver plugg och att ESP32:an inte matas från USB (VBUS-blockerare,

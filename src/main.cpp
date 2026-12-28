@@ -139,6 +139,7 @@ static uint32_t gDemoTick  = 0;
 static uint8_t  gDemoPct   = 0;
 static uint32_t gDemoSince = 0;      // senaste tangent — se DEMO_TIMEOUT_MS
 static bool     gPortalRetry = false; // portalen startades för att sparat WiFi inte svarade
+static bool     gWifiLost    = false; // sparat, beprövat WiFi svarar inte; lampan provar igen
 
 // ── Rundturen ───────────────────────────────────────────────────────────────
 // Provkörningen före leverans: alla lägen i tur och ordning, med mål och suck
@@ -243,6 +244,8 @@ static void demoOff() {
     if (gState == AppState::Portal) {
         Leds::setMode(gPortalRetry ? LED_PORTAL_RETRY : LED_PORTAL);
         status.state = gPortalRetry ? "WiFi svarar inte" : "Setup-läge";
+    } else if (gState == AppState::Connecting) {
+        Leds::setMode(gWifiLost ? LED_PORTAL_RETRY : LED_CONNECTING);
     }
     Logg.println("[demo] av — normal drift igen");
 }
@@ -1315,21 +1318,47 @@ static void beginConnect() {
     else            WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPass.c_str());
 
     gConnectStarted = millis();
+    gWifiLost = false;
     gState = AppState::Connecting;
     status.state = "Ansluter";
 }
 
-// credentialsFailed skiljer de två fallen åt, både i loggen och på listen:
-//   false → inget WiFi sparat, användaren ska ansluta till vårt nät  (grönt)
-//   true  → sparat WiFi men det svarar inte                          (rött)
-static void enterPortal(bool credentialsFailed) {
+// Ett nät som har fungerat öppnar aldrig setup-nätet av sig självt. Setup-nätet
+// är öppet, och /save där byter nät utan att fråga efter det gamla: den som
+// stör ut WiFi i WIFI_CONNECT_TIMEOUT_MS skulle annars kunna flytta lampan till
+// sitt eget. Lampan pulserar rött och provar igen tills nätet är tillbaka.
+// Nytt nät väljs med "Glöm WiFi" eller med sladden, se setup().
+static void retrySavedWifi() {
+    if (!gWifiLost) {
+        Logg.println("[wifi] sparat WiFi svarar inte — provar igen, setup-nätet förblir stängt");
+        gWifiLost = true;
+        Leds::setMode(LED_PORTAL_RETRY);
+        status.state = "WiFi svarar inte";
+    }
+    WiFi.disconnect(false, false);
+    gWifiFaked = Testrigg::wifiHeld();
+    if (gWifiFaked) WiFi.begin(Testrigg::kDeadSsid, "testrigg");
+    else            WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPass.c_str());
+    gConnectStarted = millis();
+}
+
+// Varför portalen startar, både i loggen och på listen:
+//   NoWifi     → inget WiFi sparat, användaren ska ansluta till vårt nät   (grönt)
+//   WifiFailed → nya uppgifter som aldrig fungerat svarar inte            (rött)
+//   Requested  → sladden drogs SETUP_POWER_CYCLES gånger i rad             (grönt)
+enum class PortalWhy : uint8_t { NoWifi, WifiFailed, Requested };
+
+static void enterPortal(PortalWhy why) {
+    const bool credentialsFailed = why == PortalWhy::WifiFailed;
     Logg.printf("[wifi] %s — startar portalen\n",
-                  credentialsFailed ? "sparat WiFi svarar inte"
-                                    : "inget WiFi sparat");
+                  credentialsFailed          ? "sparat WiFi svarar inte" :
+                  why == PortalWhy::Requested ? "strömmen bröts tre gånger i rad"
+                                              : "inget WiFi sparat");
 
     // Samma skäl som i beginConnect(): softAP() startar radion, och listen står
     // kvar fulltänd från uppstartsflödet när den gör det.
     gPortalRetry = credentialsFailed;
+    gWifiLost = false;
     Leds::setMode(credentialsFailed ? LED_PORTAL_RETRY : LED_PORTAL);
     Leds::blank();
 
@@ -1343,6 +1372,8 @@ static void goOnline() {
     Testrigg::mark("wifi");
     Logg.printf("[wifi] ansluten, IP %s\n", WiFi.localIP().toString().c_str());
     gWifiEverUp = true;               // halva friskkriteriet, se B5
+    gWifiLost = false;
+    settings.noteWifiVerified();
 
     syncTime();
 
@@ -1595,11 +1626,18 @@ void setup() {
     delay(BOOT_FILL_MS + BOOT_HOLD_MS);
 
     VAKT_AT("setup:wifi");
-    if (settings.hasWifi()) beginConnect();
-    else                    enterPortal(false);
+    // Setup-nätet öppnas bara av sig självt när inget nät är sparat. Den som
+    // byter router och inte kom åt "Glöm WiFi" innan drar sladden i stället:
+    // det kräver att man står vid lampan, inte bara inom radioräckhåll.
+    const bool setupRequested = settings.quickPowerOns >= SETUP_POWER_CYCLES;
+    if (setupRequested) settings.clearQuickPowerOns();
+    if (!settings.hasWifi())  enterPortal(PortalWhy::NoWifi);
+    else if (setupRequested)  enterPortal(PortalWhy::Requested);
+    else                      beginConnect();
 }
 
 void loop() {
+    if (settings.quickPowerOns && millis() > SETUP_POWER_WINDOW_MS) settings.clearQuickPowerOns();
     VAKT_AT("portal");
     Portal::loop();
     VAKT_AT("ota-validering");
@@ -1634,9 +1672,13 @@ void loop() {
             if (WiFi.status() == WL_CONNECTED) {
                 goOnline();
             } else if (millis() - gConnectStarted > WIFI_CONNECT_TIMEOUT_MS) {
-                WiFi.disconnect(true);
-                // Vi kom hit med sparade uppgifter som inte gick igenom.
-                enterPortal(true);
+                if (settings.wifiVerified) {
+                    retrySavedWifi();
+                } else {
+                    // Nya uppgifter som aldrig gått igenom: troligen fel lösenord.
+                    WiFi.disconnect(true);
+                    enterPortal(PortalWhy::WifiFailed);
+                }
             }
             break;
 

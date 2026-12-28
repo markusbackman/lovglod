@@ -200,6 +200,7 @@ void cmdStatus() {
     d["abnormal"]  = settings.abnormalBoots;
     d["wifi"]      = WiFi.status() == WL_CONNECTED;
     d["wifiHeld"]  = gWifiHold;
+    d["ap"]        = (WiFi.getMode() & WIFI_AP) != 0;   // setup-nätet sänder
     d["rssi"]      = WiFi.RSSI();
     d["ip"]        = WiFi.localIP().toString();
     d["sse"]       = status.sseLive;
@@ -247,6 +248,8 @@ void cmdStatus() {
 void cmdSettings() {
     JsonDocument d;
     d["wifi"]       = settings.hasWifi();
+    d["wifiOk"]     = settings.wifiVerified;
+    d["quickPower"] = settings.quickPowerOns;
     d["strip"]      = Leds::stripName(settings.ledStrip);
     d["stripId"]    = (int)settings.ledStrip;
     d["count"]      = settings.ledCount;

@@ -49,6 +49,11 @@ void Settings::load() {
     telemetryExtended = prefs.getBool("tele", true);
     lampId          = prefs.getString("lampid", "");
     lampName        = prefs.getString("lampname", "");
+    quickPowerOns   = prefs.getUChar("qpower", 0);
+    // Lampor från före "wifiok" har bara sparat ett nät som de sedan kom ut på
+    // internet med — annars hade de inte fått den här firmwaren.
+    wifiVerified    = prefs.isKey("wifiok") ? prefs.getBool("wifiok", false)
+                                            : wifiSsid.length() > 0;
 
     // Lampor från före listvalet har WiFi men ingen listnyckel. De sitter alla
     // med WS2812B — det var den enda list firmwaren kunde driva — och utan det
@@ -101,6 +106,7 @@ void Settings::save() {
     prefs.begin(NS, /*readOnly=*/false);
     prefs.putString("ssid", wifiSsid);
     prefs.putString("pass", wifiPass);
+    prefs.putBool("wifiok", wifiVerified);
     prefs.putString("otasrc", otaSource);
     prefs.putBool("otabeta", otaBeta);
     prefs.putString("otabadv", otaBadVersion);
@@ -135,11 +141,31 @@ void Settings::noteBoot(bool poweredOn, bool abnormal) {
     bootCount++;
     if (poweredOn)     abnormalBoots = 0;
     else if (abnormal) abnormalBoots++;
+    if (poweredOn && quickPowerOns < 255) quickPowerOns++;
 
     gWrites++;
     prefs.begin(NS, /*readOnly=*/false);
     prefs.putULong("boots", bootCount);
     prefs.putULong("badboots", abnormalBoots);
+    prefs.putUChar("qpower", quickPowerOns);
+    prefs.end();
+}
+
+void Settings::clearQuickPowerOns() {
+    if (!quickPowerOns) return;
+    quickPowerOns = 0;
+    gWrites++;
+    prefs.begin(NS, /*readOnly=*/false);
+    prefs.putUChar("qpower", 0);
+    prefs.end();
+}
+
+void Settings::noteWifiVerified() {
+    if (wifiVerified) return;
+    wifiVerified = true;
+    gWrites++;
+    prefs.begin(NS, /*readOnly=*/false);
+    prefs.putBool("wifiok", true);
     prefs.end();
 }
 
@@ -174,6 +200,7 @@ void Settings::noteLiveScore(int home, int away) {
 void Settings::clearWifi() {
     wifiSsid = "";
     wifiPass = "";
+    wifiVerified = false;
     save();
 }
 

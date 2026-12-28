@@ -122,7 +122,8 @@ class SimLamp:
     def _run(self) -> None:
         buf, buf_at = b"", 0.0
         while not self._stop.is_set():
-            # Som firmwaren: efter WIFI_CONNECT_TIMEOUT_MS utan nät, röd portalpuls.
+            # Som firmwaren: efter WIFI_CONNECT_TIMEOUT_MS utan nät, röd puls. Nätet
+            # har fungerat, så setup-nätet förblir stängt och lampan provar igen.
             if self.wifi_retry_at and time.time() > self.wifi_retry_at:
                 self.wifi_retry_at = 0
                 self._set_mode("portal_retry")
@@ -178,7 +179,7 @@ class SimLamp:
                 "showUs": 1100, "showMaxUs": 1400, "frameMaxUs": 2100, "showTimeouts": 0,
                 "evLost": 0, "reset": self.reset, "resetText": self.reset,
                 "boots": self.boots, "abnormal": self.abnormal,
-                "wifi": not held, "wifiHeld": held, "rssi": -55, "ip": "127.0.0.1",
+                "wifi": not held, "wifiHeld": held, "ap": False, "rssi": -55, "ip": "127.0.0.1",
                 "sse": False, "push": False, "window": False, "pending": 0, "otaTrial": False,
                 "dark": False, "score": "—", "next": "—", "last": "—", "sparkles": False,
                 "sseReconnects": 0, "httpErrors": 0, "fetches": self.fetches,
@@ -191,7 +192,8 @@ class SimLamp:
         if cmd == "marks":
             return self._ok("marks", self.marks)
         if cmd == "settings":
-            return self._ok("settings", {"wifi": True, "strip": "WS2812B", "stripId": 1,
+            return self._ok("settings", {"wifi": True, "wifiOk": True, "quickPower": 0,
+                                         "strip": "WS2812B", "stripId": 1,
                                          "count": self.count, "bright": 160, "goalDelay": 0,
                                          "dbgpush": False, "otaSource": "markusbackman/lovglod",
                                          "teleBasic": False, "teleExt": False, "teleAvail": False})

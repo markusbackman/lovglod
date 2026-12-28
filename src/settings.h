@@ -13,6 +13,9 @@ enum LampMode : uint8_t {
 struct Settings {
     String  wifiSsid;
     String  wifiPass;
+    // Det sparade nätet har fungerat minst en gång. Då startar lampan inte
+    // setup-nätet när det försvinner, utan provar igen tills det är tillbaka.
+    bool    wifiVerified;
 
     // Vilken list som är inkopplad och hur lång den är. Väljs i setup-portalen
     // och går att ändra på statussidan. Rörs inte av "Glöm WiFi" — listen sitter
@@ -98,6 +101,9 @@ struct Settings {
 
     uint32_t bootCount;       // alla starter, sedan lampan först flashades
     uint32_t abnormalBoots;   // onormala omstarter sedan senaste strömpåslag
+    // Strömpåslag i rad där lampan inte hann vara tänd SETUP_POWER_WINDOW_MS.
+    // Når den SETUP_POWER_CYCLES öppnar lampan setup-nätet, se setup() i main.cpp.
+    uint8_t  quickPowerOns;
 
     void load();
     void noteBoot(bool poweredOn, bool abnormal);
@@ -106,6 +112,8 @@ struct Settings {
     // Flashen tål ett begränsat antal raderingar; testriggen håller koll.
     static uint32_t nvsWrites();
     void clearWifi();
+    void noteWifiVerified();
+    void clearQuickPowerOns();
     void noteLiveGame(const String &uuid, uint32_t startUtc,
                       const String &home, const String &away);
     void noteLiveScore(int home, int away);

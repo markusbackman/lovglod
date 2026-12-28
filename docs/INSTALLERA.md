@@ -163,6 +163,21 @@ Går anslutningen inte igenom öppnas portalen igen. Står portalen öppen utan 
 någon gör något provar lampan de sparade uppgifterna på nytt var 5:e minut —
 praktiskt om det bara var routern som startade om.
 
+### Nytt WiFi eller ny router
+
+När lampan väl har varit uppkopplad startar setup-nätet aldrig av sig självt
+igen. Försvinner nätet pulserar lampan rött och provar det sparade nätet tills
+det är tillbaka. Setup-nätet är öppet, och utan den spärren skulle vem som helst
+inom radioräckhåll kunna störa ut WiFi en halv minut och ge lampan sitt eget nät.
+
+Byter du nät finns två vägar:
+
+- Gamla nätet fungerar fortfarande: **Glöm WiFi** på statussidan.
+- Gamla nätet är redan borta: **dra ur och sätt i sladden tre gånger i rad**,
+  med högst tio sekunder mellan gångerna. Tredje gången startar lampan
+  setup-nätet med grön puls, och du väljer det nya nätet som vid första start.
+  Sparar ingen något provar lampan det gamla nätet igen efter 5 minuter.
+
 ### Statussidan
 
 När lampan är online nås den på `http://lovglod.local` eller

@@ -580,6 +580,14 @@
 // Hur länge portalen står öppen innan enheten försöker igen med sparade uppgifter.
 #define PORTAL_RETRY_MS (5UL * 60 * 1000)
 
+// Setup-nätet är öppet, så det startar aldrig av sig självt när ett sparat nät
+// som har fungerat försvinner — då räcker det att störa ut WiFi i 25 s för att
+// vem som helst inom räckhåll ska kunna ge lampan ett annat nät. Den som byter
+// router öppnar det i stället med sladden: SETUP_POWER_CYCLES strömpåslag i
+// rad, där lampan var tänd kortare än SETUP_POWER_WINDOW_MS de första gångerna.
+#define SETUP_POWER_CYCLES    3
+#define SETUP_POWER_WINDOW_MS 10000
+
 // Tidszon Stockholm med automatisk sommartid.
 #define TZ_STOCKHOLM "CET-1CEST,M3.5.0,M10.5.0/3"
 #define NTP_SERVER_1 "pool.ntp.org"

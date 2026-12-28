@@ -307,6 +307,9 @@ void handleSetup() {
 }
 
 void handleSave() {
+    // Bara setup-nätet: på hemnätet skulle ett nytt, aldrig provat nät som inte
+    // svarar annars öppna setup-nätet igen (se wifiVerified).
+    if (apOnly()) return;
     if (!server.hasArg("ssid")) { server.send(400, "text/plain", "ssid saknas"); return; }
     // Portalen visar inte WiFi-formuläret förrän listen är vald; det här fångar
     // en gammal cachad sida.
@@ -317,6 +320,7 @@ void handleSave() {
 
     settings.wifiSsid = server.arg("ssid");
     settings.wifiPass = server.arg("pass");
+    settings.wifiVerified = false;
     if (server.hasArg("telef")) settings.telemetryExtended = server.hasArg("tele");
     settings.save();
     gSubmitted = true;

@@ -65,9 +65,15 @@ så lampan håller sig till dem även innan den vet något om hockey.
 
 Exakt samma rytm och form som den gröna pulsen, men röd (`hue 0`). Skillnaden i
 betydelse: *sparat WiFi finns, men lampan kommer inte fram till det.* Routern
-kan vara nere, lösenordet ändrat eller lampan för långt bort. Portalen är uppe
-på samma sätt, och lampan provar dessutom de sparade uppgifterna igen var 5:e
-minut — löser det sig av sig själv slocknar det röda utan att du gjort något.
+kan vara nere, lösenordet ändrat eller lampan för långt bort. Har nätet
+fungerat förut startar lampan *inte* setup-nätet — det är öppet, och vem som
+helst inom räckhåll skulle annars kunna ge lampan ett annat nät genom att störa
+ut WiFi en halv minut. Lampan provar i stället det sparade nätet igen hela
+tiden, och slocknar det röda så fort routern är tillbaka. Byter du router: dra
+ur och sätt i sladden tre gånger i rad, med högst tio sekunder mellan gångerna,
+så startar setup-nätet med grön puls (se [INSTALLERA.md](INSTALLERA.md#nytt-wifi-eller-ny-router)).
+Bara nya uppgifter som aldrig fungerat — fel lösenord direkt efter setup —
+öppnar portalen igen av sig själv, och den provar dem på nytt var 5:e minut.
 Att formen är identisk och bara färgen skiljer är avsiktligt: du ska kunna
 läsa av läget på håll utan att räkna pulser.
 
