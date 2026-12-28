@@ -104,9 +104,11 @@ String Settings::supportCode() const {
 void Settings::save() {
     gWrites++;
     prefs.begin(NS, /*readOnly=*/false);
+    // wifiok före nätet: ett strömavbrott mittemellan får inte ge nya
+    // uppgifter det gamla nätets "har fungerat".
+    prefs.putBool("wifiok", wifiVerified);
     prefs.putString("ssid", wifiSsid);
     prefs.putString("pass", wifiPass);
-    prefs.putBool("wifiok", wifiVerified);
     prefs.putString("otasrc", otaSource);
     prefs.putBool("otabeta", otaBeta);
     prefs.putString("otabadv", otaBadVersion);
