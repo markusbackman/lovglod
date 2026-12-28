@@ -107,7 +107,8 @@ async function report(request, env, ctx) {
 
 // Samma lösenord två vägar: som Bearer för curl, och via inloggningen för
 // sidan. Cookien bär ett slumpat sessions-ID, aldrig lösenordet. I D1 ligger
-// bara ID:ts hash och när sessionen går ut; utloggningen tar bort raden.
+// bara ID:ts HMAC med ADMIN_TOKEN som nyckel och när sessionen går ut, så ett
+// nytt ADMIN_TOKEN gör alla gamla sessioner ogiltiga. Utloggningen tar bort raden.
 const COOKIE = "lg_admin";
 const SESSION_S = 90 * 86400;
 const SESSION_RE = /^[0-9a-f]{64}$/;
@@ -141,13 +142,20 @@ async function throttled(request, env) {
   return !success;
 }
 
-const sessionKey = async (request) => {
+async function sessionHash(id, env) {
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode(env.ADMIN_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  return hex(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(id))));
+}
+
+const sessionKey = async (request, env) => {
   const id = cookie(request, COOKIE);
-  return id && SESSION_RE.test(id) ? hex(await sha256(id)) : null;
+  return env.ADMIN_TOKEN && id && SESSION_RE.test(id) ? sessionHash(id, env) : null;
 };
 
 async function sessionOk(request, env) {
-  const key = await sessionKey(request);
+  const key = await sessionKey(request, env);
   if (!key) return false;
   const row = await env.DB.prepare("SELECT expires FROM sessions WHERE id = ?").bind(key).first();
   return !!row && row.expires > nowS();
@@ -179,7 +187,7 @@ async function login(request, env) {
   const id = hex(crypto.getRandomValues(new Uint8Array(32)));
   const now = nowS();
   await env.DB.prepare("INSERT INTO sessions (id, created, expires) VALUES (?, ?, ?)")
-    .bind(hex(await sha256(id)), now, now + SESSION_S).run();
+    .bind(await sessionHash(id, env), now, now + SESSION_S).run();
   return new Response(null, {
     status: 303,
     headers: {
@@ -190,7 +198,7 @@ async function login(request, env) {
 }
 
 async function logout(request, env) {
-  const key = await sessionKey(request);
+  const key = await sessionKey(request, env);
   if (key) await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(key).run();
   return new Response(null, {
     status: 303,

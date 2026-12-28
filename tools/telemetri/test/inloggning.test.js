@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
+import worker from "../src/index.js";
 import { beforeAll, describe, expect, it } from "vitest";
 
 const BASE = "https://telemetri.test";
@@ -22,6 +23,13 @@ const login = (token, ip) => {
   body.set("token", token);
   return call("/logga-in", { method: "POST", body, ip });
 };
+
+const enc = new TextEncoder();
+async function sessionHash(id, token) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(id))),
+    (x) => x.toString(16).padStart(2, "0")).join("");
+}
 
 const sessionCookie = (res) => res.headers.get("set-cookie")?.match(/^lg_admin=([^;]*)/)?.[1];
 
@@ -63,12 +71,20 @@ describe("inloggningen", () => {
 
   it("godtar inte en utgången session", async () => {
     const id = "ab".repeat(32);
-    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id)));
-    const key = Array.from(hash, (x) => x.toString(16).padStart(2, "0")).join("");
+    const key = await sessionHash(id, "ratt-losenord-0123");
     const past = Math.floor(Date.now() / 1000) - 1;
     await env.DB.prepare("INSERT INTO sessions (id, created, expires) VALUES (?, ?, ?)")
       .bind(key, past - 100, past).run();
     expect((await call("/v1/lampor", { headers: { cookie: `lg_admin=${id}` } })).status).toBe(401);
+  });
+});
+
+describe("nytt ADMIN_TOKEN", () => {
+  it("gör sessioner från det gamla ogiltiga", async () => {
+    const id = sessionCookie(await login("ratt-losenord-0123", nextIp()));
+    const req = () => new Request(BASE + "/v1/lampor", { headers: { cookie: `lg_admin=${id}` } });
+    expect((await worker.fetch(req(), env, {})).status).toBe(200);
+    expect((await worker.fetch(req(), { ...env, ADMIN_TOKEN: "nytt-losenord-4567" }, {})).status).toBe(401);
   });
 });
 

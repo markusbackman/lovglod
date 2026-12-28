@@ -37,12 +37,8 @@ Logga in med `ADMIN_TOKEN`. Inloggningen blir en session i 90 dagar: cookien
 bär ett slumpat ID, aldrig lösenordet, och **Logga ut** gör sessionen ogiltig.
 Inloggningar och Bearer-anrop är begränsade till fem i minuten per avsändare
 (`LOGIN_LIMIT` i `wrangler.toml`); fler får svar 429. Sidan själv använder
-sessionen och räknas inte. Har du bytt
-`ADMIN_TOKEN` och vill kasta ut alla inloggade:
-
-```sh
-npx wrangler d1 execute lovglod-telemetri --remote --command "DELETE FROM sessions"
-```
+sessionen och räknas inte. Byter du `ADMIN_TOKEN` blir alla gamla sessioner
+ogiltiga, och alla måste logga in igen.
 
 En lampa räknas som **tyst** efter två missade rapporter: 12 timmar för en
 lampa med utökad statistik, 48 timmar för en med bara grunden. **Titta** betyder onormala omstarter, brownout, krasch eller
