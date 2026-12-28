@@ -410,7 +410,8 @@ högre version** som bär den förra koden: `git revert` och tagga nästa nummer
 Misslyckas samma version tre gånger slutar enheten försöka (`OTA_MAX_FAILURES`)
 — annars skulle en trasig release ladda ner 1 MB var 12:e timme för alltid.
 Bara fel som sitter i releasen eller lampan räknas (får inte plats,
-flashfel, rollback efter omstart). En avbruten nedladdning eller fel summa kan
+installationen går inte att slutföra efter att signaturen hållit, rollback
+efter omstart). En avbruten nedladdning eller fel summa kan
 vem som helst på vägen ordna, och räknas därför inte — annars gick en äkta
 release att svartlista på distans.
 Räknaren nollställs så fort en ny version dyker upp.

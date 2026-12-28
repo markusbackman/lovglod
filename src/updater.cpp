@@ -354,8 +354,9 @@ bool queryLatest(const String &source, ReleaseInfo &out) {
 // stacken redan under TLS-handslaget mot GitHubs API i queryLatest(). Det
 // räckte för att spränga loop-taskens stack vid varje uppdateringskontroll.
 //
-// releaseFault sätts när felet sitter i releasen eller i lampan (får inte plats,
-// flashen vägrar) och inte i nätet. Bara sådana fel räknas mot versionen: en
+// releaseFault sätts när felet sitter i releasen eller i lampan och inte i
+// nätet: Update.begin() med den signerade storleken, eller Update.end() efter
+// att signaturen hållit. Bara sådana fel räknas mot versionen: en
 // avbruten eller manipulerad nedladdning kan vem som helst på vägen ordna, och
 // fick den räknas kunde en äkta release svartlistas på distans.
 static bool __attribute__((noinline)) downloadAndInstall(const String &url,
@@ -453,8 +454,9 @@ static bool __attribute__((noinline)) downloadAndInstall(const String &url,
         const size_t wrote = Update.write(buf, fill);
         Leds::flashEnd();
         if (wrote != fill) {
+            // Inte releaseFault: Update.write() granskar bytes som ännu inte
+            // är verifierade (t.ex. image-headern), och dem väljer nätet.
             gStatus = String("Skrivfel mot flashen: ") + Update.errorString();
-            releaseFault = true;
             ok = false;
             break;
         }
