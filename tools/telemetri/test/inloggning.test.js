@@ -1,0 +1,89 @@
+import { env } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+
+const BASE = "https://telemetri.test";
+let ip = 0;
+const nextIp = () => `203.0.113.${++ip}`;
+
+beforeAll(async () => {
+  await env.DB.batch(JSON.parse(env.SCHEMA).map((q) => env.DB.prepare(q)));
+});
+
+const call = (path, { ip, ...init } = {}) =>
+  exports.default.fetch(new Request(BASE + path, {
+    redirect: "manual",
+    ...init,
+    headers: { "cf-connecting-ip": ip ?? "198.51.100.1", ...init.headers },
+  }));
+
+const login = (token, ip) => {
+  const body = new FormData();
+  body.set("token", token);
+  return call("/logga-in", { method: "POST", body, ip });
+};
+
+const sessionCookie = (res) => res.headers.get("set-cookie")?.match(/^lg_admin=([^;]*)/)?.[1];
+
+describe("inloggningen", () => {
+  it("bromsar upprepade felaktiga försök med 429, även när lösenordet till slut är rätt", async () => {
+    const from = nextIp();
+    for (let i = 0; i < 5; i++) {
+      const res = await login("fel", from);
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toBe("/?fel=1");
+    }
+    expect((await login("fel", from)).status).toBe(429);
+    const res = await login("ratt-losenord-0123", from);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("ger en slumpad session i stället för lösenordet, och utloggningen gör den ogiltig", async () => {
+    const res = await login("ratt-losenord-0123", nextIp());
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/");
+    const id = sessionCookie(res);
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+    expect(res.headers.get("set-cookie")).not.toContain(encodeURIComponent("ratt-losenord-0123"));
+
+    const headers = { cookie: `lg_admin=${id}` };
+    expect((await call("/v1/lampor", { headers })).status).toBe(200);
+
+    const out = await call("/logga-ut", { method: "POST", headers });
+    expect(out.status).toBe(303);
+    expect((await call("/v1/lampor", { headers })).status).toBe(401);
+    expect((await call("/v1/handelser", { headers })).status).toBe(401);
+  });
+
+  it("godtar inte lösenordet självt som cookie", async () => {
+    const headers = { cookie: `lg_admin=${encodeURIComponent("ratt-losenord-0123")}` };
+    expect((await call("/v1/lampor", { headers })).status).toBe(401);
+  });
+
+  it("godtar inte en utgången session", async () => {
+    const id = "ab".repeat(32);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id)));
+    const key = Array.from(hash, (x) => x.toString(16).padStart(2, "0")).join("");
+    const past = Math.floor(Date.now() / 1000) - 1;
+    await env.DB.prepare("INSERT INTO sessions (id, created, expires) VALUES (?, ?, ?)")
+      .bind(key, past - 100, past).run();
+    expect((await call("/v1/lampor", { headers: { cookie: `lg_admin=${id}` } })).status).toBe(401);
+  });
+});
+
+describe("Bearer", () => {
+  it("släpper in rätt lösenord", async () => {
+    const res = await call("/v1/lampor", { ip: nextIp(), headers: { authorization: "Bearer ratt-losenord-0123" } });
+    expect(res.status).toBe(200);
+  });
+
+  it("bromsar upprepade gissningar med 429", async () => {
+    const from = nextIp();
+    const headers = { authorization: "Bearer fel" };
+    for (let i = 0; i < 5; i++) expect((await call("/v1/lampor", { ip: from, headers })).status).toBe(401);
+    expect((await call("/v1/lampor", { ip: from, headers })).status).toBe(429);
+    const right = { authorization: "Bearer ratt-losenord-0123" };
+    expect((await call("/v1/lampor", { ip: from, headers: right })).status).toBe(429);
+  });
+});
