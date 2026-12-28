@@ -9,8 +9,9 @@
 //   GET  /v1/veckobrev             förhandsvisa veckobrevet         (ADMIN_TOKEN)
 //   POST /v1/veckobrev             skicka veckobrevet nu            (ADMIN_TOKEN)
 //
-// Avsändarens IP-adress sparas aldrig, och läses bara som nyckel för att
-// bromsa gissningar på ADMIN_TOKEN (se throttled). Det enda som
+// Lampornas rapporter läser aldrig avsändarens IP-adress, och den sparas
+// aldrig. Bara inloggningen och Bearer-anrop till admin-vägarna läser den, som
+// nyckel i räknaren som bromsar gissningar på ADMIN_TOKEN (se throttled). Det enda som
 // identifierar en lampa är det slumpade ID:t och smeknamnet ägaren satt.
 
 import page from "./dashboard.html";

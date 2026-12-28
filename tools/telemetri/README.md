@@ -1,8 +1,9 @@
 # Driftstatistik — Cloudflare Worker
 
 Tar emot lampornas hälsorapporter (`src/telemetry.cpp` i firmwaren) och sparar
-dem i en D1-databas. Worker:n sparar aldrig avsändarens IP-adress; den läses
-bara som nyckel när gissningar på `ADMIN_TOKEN` bromsas.
+dem i en D1-databas. Worker:n läser aldrig avsändarens IP-adress för
+lampornas rapporter och sparar den aldrig. Bara inloggningen och Bearer-anrop
+till admin-vägarna läser den, som nyckel när gissningar på `ADMIN_TOKEN` bromsas.
 
 ## Driftsätta första gången
 
@@ -35,7 +36,8 @@ senaste händelserna, och för varje lampa kurvor över WiFi-signal och minne.
 Logga in med `ADMIN_TOKEN`. Inloggningen blir en session i 90 dagar: cookien
 bär ett slumpat ID, aldrig lösenordet, och **Logga ut** gör sessionen ogiltig.
 Inloggningar och Bearer-anrop är begränsade till fem i minuten per avsändare
-(`LOGIN_LIMIT` i `wrangler.toml`); fler får svar 429. Har du bytt
+(`LOGIN_LIMIT` i `wrangler.toml`); fler får svar 429. Sidan själv använder
+sessionen och räknas inte. Har du bytt
 `ADMIN_TOKEN` och vill kasta ut alla inloggade:
 
 ```sh

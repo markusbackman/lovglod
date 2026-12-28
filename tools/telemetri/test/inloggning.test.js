@@ -87,3 +87,31 @@ describe("Bearer", () => {
     expect((await call("/v1/lampor", { ip: from, headers: right })).status).toBe(429);
   });
 });
+
+describe("räknaren", () => {
+  it("bromsar inte översiktssidan, som hämtar med sessionen", async () => {
+    const from = nextIp();
+    const id = sessionCookie(await login("ratt-losenord-0123", from));
+    const headers = { cookie: `lg_admin=${id}` };
+    for (let i = 0; i < 12; i++) {
+      expect((await call("/v1/lampor", { ip: from, headers })).status).toBe(200);
+      expect((await call("/v1/handelser", { ip: from, headers })).status).toBe(200);
+    }
+  });
+
+  it("gäller inte lampornas rapporter, som inte läser IP-adressen", async () => {
+    const from = nextIp();
+    for (let i = 0; i < 6; i++) await login("fel", from);
+    expect((await login("fel", from)).status).toBe(429);
+
+    const res = await call("/v1/rapport", {
+      ip: from,
+      method: "POST",
+      headers: { "x-lovglod-key": env.LAMP_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ v: 2, lvl: 1, id: "0123456789abcdef", fw: "1.0.0", up: 10, events: [] }),
+    });
+    expect(res.status).toBe(200);
+    const row = await env.DB.prepare("SELECT body FROM reports WHERE lamp_id = ?").bind("0123456789abcdef").first();
+    expect(row.body).not.toContain(from);
+  });
+});
