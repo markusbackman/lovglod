@@ -665,6 +665,8 @@ void sseStop() {
     gSseActive = false;
     gSse.stop();
     gSseGameUuid = "";
+    gSseLine = static_cast<const char *>(nullptr);
+    gSseData = static_cast<const char *>(nullptr);
     resetLiveInfo();
 }
 

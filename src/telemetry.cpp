@@ -13,6 +13,7 @@
 #include <Preferences.h>
 #include <esp_attr.h>
 #include <time.h>
+#include <utility>
 
 namespace {
 
@@ -146,6 +147,9 @@ void build(JsonDocument &doc, bool full, bool support = false) {
         e["up"]   = gQueue[i].up;
         if (gQueue[i].detail.length()) e["detail"] = gQueue[i].detail;
     }
+}
+
+void appendOffline(JsonDocument &doc, bool full) {
     if (full && OfflineLog::hasData()) OfflineLog::toJson(doc["offline"].to<JsonObject>());
 }
 
@@ -223,11 +227,27 @@ uint32_t interval() {
 }
 
 bool send(bool full, bool support = false) {
-    gLastTrace = "";
-    uint32_t t0 = millis();
-    if (!preflight(t0)) {
-        crumb(ST_NONE);
-        return false;
+    String body;
+    bool includedOffline;
+    uint32_t t0;
+    {
+        JsonDocument doc;
+        build(doc, full, support);
+        gLastTrace = "";
+        t0 = millis();
+        if (!preflight(t0)) {
+            crumb(ST_NONE);
+            return false;
+        }
+        if (full) OfflineLog::noteFirstReport();
+        appendOffline(doc, full);
+        includedOffline = doc["offline"].is<JsonObject>();
+        const size_t bytes = measureJson(doc);
+        if (doc.overflowed() || !body.reserve(bytes) || serializeJson(doc, body) != bytes) {
+            crumb(ST_NONE);
+            gStatus = "Kunde inte bygga rapporten";
+            return false;
+        }
     }
 
     // Samma avvägning som mot SHL: innehållet är inte känsligt, och en
@@ -250,24 +270,9 @@ bool send(bool full, bool support = false) {
     http.addHeader("X-LovGlod-Key", TELEMETRY_KEY);
     http.addHeader("User-Agent", "LovGlod/" FW_VERSION);
 
-    if (full) OfflineLog::noteFirstReport();
-    String body;
-    bool includedOffline;
-    {
-        JsonDocument doc;
-        build(doc, full, support);
-        includedOffline = doc["offline"].is<JsonObject>();
-        const size_t bytes = measureJson(doc);
-        if (doc.overflowed() || !body.reserve(bytes) || serializeJson(doc, body) != bytes) {
-            http.end();
-            crumb(ST_NONE);
-            gStatus = "Kunde inte bygga rapporten";
-            return false;
-        }
-    }
-
     crumb(ST_POST);
-    const int code = http.POST(body);
+    const size_t bodyBytes = body.length();
+    const int code = http.POST(std::move(body));
     gLastTrace += "post " + String(millis() - t0) + " ms, ";
     t0 = millis();
     crumb(ST_REPLY);
@@ -296,7 +301,7 @@ bool send(bool full, bool support = false) {
     gCount   = 0;
     gDropped = 0;
     gStatus  = "Senast skickad efter " + String(millis() / 60000) + " min upptid, " +
-               String(body.length()) + " byte";
+               String(bodyBytes) + " byte";
     return true;
 }
 
@@ -403,6 +408,7 @@ void loop(bool inLiveWindow) {
 String preview() {
     JsonDocument doc;
     build(doc, settings.telemetryExtended);
+    appendOffline(doc, settings.telemetryExtended);
     String out;
     serializeJsonPretty(doc, out);
     return out;
