@@ -23,7 +23,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 HAR = Path(__file__).resolve().parent
 sys.path.insert(0, str(HAR))
