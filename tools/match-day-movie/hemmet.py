@@ -14,13 +14,11 @@ from pathlib import Path
 
 import bmesh
 import bpy
-import numpy as np
 from mathutils import Vector
 
 import bas
 import fansaker as fs
 import rummet as R
-from bas import M
 
 TILL = Path(__file__).resolve().parent / "tillgangar"
 

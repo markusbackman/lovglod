@@ -16,7 +16,7 @@ from pathlib import Path
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix
 
 HAR = Path(__file__).resolve().parent
 ROT = HAR.parents[1]
@@ -237,18 +237,6 @@ def subdiv(o, niva=2, render=None):
     return s
 
 
-def doljs_utom(o, intervall):
-    """Objektet syns bara under [(från, till), ...] filmsekunder."""
-    o.hide_render = True
-    o.keyframe_insert("hide_render", frame=0)
-    for a, b in intervall:
-        o.hide_render = False
-        o.keyframe_insert("hide_render", frame=ruta(a))
-        o.hide_render = True
-        o.keyframe_insert("hide_render", frame=ruta(b))
-    konstant(o)
-
-
 def synlig_nar(o, fn):
     """Objektet syns de rutor där fn(t) är sant — nyckelrutor bara vid byten."""
     forra = None
@@ -452,7 +440,6 @@ def marke(px=512):
 def lagg_pa(bas, mask, farg, x, y, bredd):
     """Lägg en mask i färg på en bild (h, w, 4), med maskens vänstra övre hörn
     i (x, y) px, skalad till `bredd` px."""
-    from math import ceil
     mh, mw = mask.shape
     h = max(1, round(mh * bredd / mw))
     ys = (np.arange(h) * mh / h).astype(int)

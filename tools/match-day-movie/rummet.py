@@ -12,7 +12,7 @@ import random
 
 import bmesh
 import bpy
-from mathutils import Euler, Matrix, Vector
+from mathutils import Euler, Vector
 
 import bas
 import fansaker as fs
