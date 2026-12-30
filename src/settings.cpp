@@ -28,11 +28,6 @@ void Settings::load() {
     idleCycle       = prefs.getBool("idlecyc", false);
     idleSet         = prefs.getUChar("idleset", IDLE_SET_ALL);
     idleDwellMin    = prefs.getUChar("idledwell", IDLE_DWELL_DEFAULT_MIN);
-    // Nedräkningen och helgljuset är alltid på sedan v1.9.0-rc9 — inställningarna
-    // togs bort från statussidan. En lampa som slagit av dem förut får dem
-    // tillbaka. Nycklarna ligger kvar i NVS så att äldre firmware kan läsa dem.
-    countdown       = true;
-    holidays        = true;
     victoryUntil    = prefs.getULong("victuntil", 0);
     victoryGame     = prefs.getULong("victgame", 0);
     ledStrip        = (LedStrip)prefs.getUChar("ledstrip", LED_STRIP_UNSET);
@@ -116,8 +111,9 @@ void Settings::save() {
     prefs.putBool("idlecyc", idleCycle);
     prefs.putUChar("idleset", idleSet);
     prefs.putUChar("idledwell", idleDwellMin);
-    prefs.putBool("cntdown", countdown);
-    prefs.putBool("helg", holidays);
+    // Nycklarna ligger kvar i NVS så att äldre firmware kan läsa dem.
+    prefs.putBool("cntdown", true);
+    prefs.putBool("helg", true);
     prefs.putULong("victuntil", victoryUntil);
     prefs.putULong("victgame", victoryGame);
     prefs.putUChar("ledstrip", ledStrip);
