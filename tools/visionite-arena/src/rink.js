@@ -1,10 +1,10 @@
 // Rinken: is, sarg med LED, plexiglas, skyddsnät, mål, spelarbås, utvisningsbås.
 import * as THREE from 'three';
-import { RL, RW, RC, GOAL_X, BOARD_H, PERIM, S, SX, sweep, box, cyl, Batch, pt, sAtSideP, sAtSideN, samples } from './geo.js';
+import { RL, RW, RC, GOAL_X, BOARD_H, PERIM, S, SX, sweep, box, cyl, Batch, pt, sAtSideN } from './geo.js';
 import { iceTextures, netTexture, LedStrip } from './textures.js';
 
 export const BENCH = { x0: 2.6, x1: 13.4 };        // |x| för spelarbåsen på −z-sidan
-export const PEN = { x0: 1.6, x1: 6.6 };           // |x| för utvisningsbåsen på +z-sidan
+const PEN = { x0: 1.6, x1: 6.6 };                  // |x| för utvisningsbåsen på +z-sidan
 export const APRON = 1.75;                          // golvremsan mellan sarg och läktare
 
 export function buildRink(scene, M) {
@@ -86,11 +86,10 @@ export function buildRink(scene, M) {
   benchGlass(-PEN.x0, PEN.x0, 1, 1.7, 1.7);                         // sekretariatet
   B.add(M.boardWhite, box(PEN.x0 * 2 - 0.3, 0.05, 0.6, 0, 0.85, RW / 2 + 0.9));
   B.build(scene);
-  out.glass = G.build(scene, { renderOrder: 5 });
+  G.build(scene, { renderOrder: 5 });
 
   // ── skyddsnät ovanför glaset på gavlarna ──
   const nt = netTexture();
-  const netMat = new THREE.MeshBasicMaterial({ map: nt, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false, color: 0xdfe6ea });
   // gavlarna: svart nät från glaset ända upp till taket, runt hela gaveln
   {
     // tätheten ökar när man ser nätet snett (som ett riktigt nät): tydligt från långsidorna, glest rakt igenom
@@ -98,7 +97,6 @@ export function buildRink(scene, M) {
       uniforms: { map: { value: netTexture(6) }, uBase: { value: 0.5 } },
       vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vN = normalMatrix * normal; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'uniform sampler2D map; uniform float uBase; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ float c = abs(dot(normalize(vN), normalize(vV))); float k = min(1.0 / max(c, 0.2), 5.0); gl_FragColor = vec4(0.012, 0.013, 0.016, min(texture2D(map, vUv).a * uBase * k, 0.9)); }' });
-    out.blackNet = blackNet;
     for (const [a, b] of [[S.c3[0] - 2.5, PERIM + 2.5], [SX - 2.5, S.sideN[0] + 2.5]]) {      // båda gavlarna
       const g = sweep([[0.12, BOARD_H + HE], [0.12, top]], a, b, { uScale: 1 / 0.05, vRange: [0, (top - BOARD_H - HE) / 0.05] });
       const m = new THREE.Mesh(g, blackNet); m.renderOrder = 6; m.matrixAutoUpdate = false; scene.add(m);
@@ -106,7 +104,6 @@ export function buildRink(scene, M) {
   }
 
   // ── mål ──
-  out.goals = [];
   const goalNetMat = new THREE.MeshBasicMaterial({ map: nt, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, color: 0xffffff });
   for (const sx of [-1, 1]) {
     const g = new THREE.Group();
@@ -132,7 +129,7 @@ export function buildRink(scene, M) {
     const net = new THREE.Mesh(ng, goalNetMat); net.renderOrder = 3; g.add(net);
     g.position.set(sx * GOAL_X, 0, 0); g.rotation.y = sx > 0 ? 0 : Math.PI;
     g.traverse(o => { if (o.isMesh && o !== net) o.castShadow = true; });
-    scene.add(g); out.goals.push(g);
+    scene.add(g);
     // mållampa bakom glaset
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0x551111 }));
     lamp.position.set(sx * (RL / 2 + 0.35), BOARD_H + HE + 0.2, 0); scene.add(lamp);
