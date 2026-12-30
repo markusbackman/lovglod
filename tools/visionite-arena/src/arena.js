@@ -1,8 +1,8 @@
 // Huset: läktarbetong, väggar, limträbågar, innertak, ventilation, armaturer, mediaskärm, vepor, skyltar.
 import * as THREE from 'three';
-import { RL, RW, PERIM, S, SX, ARC, sweep, box, cyl, Batch, pt, sAtSideP } from './geo.js';
+import { RL, RW, PERIM, S, SX, ARC, sweep, box, cyl, Batch, pt } from './geo.js';
 import { LOWER, UPPER, LOWER_TOP, UPPER_TOP, WALL_MID, WALL_OUT, HW, HL, EAVE, APEX, roofY, UP_SEGS, LOW_SEGS, CAM_PLATFORM, TERRACE, CORNER, ENDSTAND } from './stands.js';
-import { roofTexture, woodTexture, concreteTexture, blockTexture, slatTexture, loungeWindowTexture, heartBannerTexture, loungeSignTexture, emblemTexture, ledTextTexture, wordmarkTexture, bannerTexture, signTexture, hangBannerTexture, LedStrip, ScreenBoard } from './textures.js';
+import { roofTexture, woodTexture, concreteTexture, blockTexture, slatTexture, loungeWindowTexture, heartBannerTexture, loungeSignTexture, emblemTexture, ledTextTexture, wordmarkTexture, bannerTexture, signTexture, hangBannerTexture, LedStrip } from './textures.js';
 
 export function makeMaterials() {
   const L = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o });
@@ -170,10 +170,6 @@ export function buildArena(scene, M) {
     for (let x = -8; x <= 8; x += 2) B.add(M.black, cyl(0.16, 0.42, x, ty - 0.4, sgn * 6, 'y', 8));
     for (const sz of [-1, 1]) B.add(M.steel, cyl(0.012, roofY(6) - depth - ty, sgn * 9, (ty + roofY(6) - depth) / 2, sz * 6, 'y', 4));
   }
-
-  // ── mediaskärmen på +x-gaveln är ersatt av mediakuben över mittisen (src/cube.js) ──
-  // show.js ritar fortfarande till world.arena.screen varje bildruta; en tom mottagare ligger kvar tills det anropet är borta.
-  out.screen = { draw() {} };
 
   // ── vepor ──
   // Fem hedersvepor på en gemensam stång tvärs över rinken, över −x-halvan. Läses från mittisen mot

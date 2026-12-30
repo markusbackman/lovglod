@@ -1,5 +1,5 @@
 // Läktarnas mått och platsernas lägen. Arenan och publiken byggs från samma tal.
-import { RL, RW, PERIM, S, SX, ARC, SZ, pt, rng, sAtSideP, stretch } from './geo.js';
+import { RL, RW, PERIM, S, SX, ARC, SZ, pt, rng, stretch } from './geo.js';
 import { APRON } from './rink.js';
 
 export const LOWER = { d0: APRON, y0: 0.65, rows: 8, tread: 0.82, riser: 0.38 };
@@ -15,10 +15,7 @@ export const roofY = z => EAVE + (APEX - EAVE) * (1 - (z / HW) ** 2);
 // Övre läktaren finns bara längs långsidorna; den slutar mot loungeboxen vid +x och vid hörnen mot −x.
 // Vid −x-gaveln (Green Devils) slutar balkongen där långsidan möter gaveln.
 export const UP_SEGS = [[S.sideN[0], S.sideN[1]], [0, SX]];
-export const UP_S0 = UP_SEGS[0][0], UP_S1 = PERIM + UP_SEGS[1][1];          // äldre namn: hela spannet
-export const inUpper = s => { s = ((s % PERIM) + PERIM) % PERIM; return UP_SEGS.some(([a, b]) => s >= a && s <= b); };
 // Nedre sittplatsläktaren går från −x/+z-hörnet medurs till −x/−z-hörnet; gaveln däremellan är ståplats.
-export const LOW_S0 = 0, LOW_S1 = S.c3[0];
 // … och slutar även vid +x-hörnen: där står loungeboxen och gavelns upphöjda sittläktare.
 export const LOW_SEGS = [[0, SX], [S.sideN[0], S.c3[0]]];
 
@@ -43,8 +40,7 @@ export const TERRACE = (() => {
 export const CORNER = { xL: -SX / 2, xS: -SX / 2 - 2.5 };   // långsidans slut och hörntrappans bortre kant
 
 // Zoner
-export const DEVILS = [S.c3[0], PERIM];                                  // −x-gaveln (s-intervall; platserna ges av TERRACE)
-export const AWAY = ENDSTAND.red;                                         // bortasektion: z-intervall i +x-gavelns röda sektion
+const DEVILS = [S.c3[0], PERIM];                                          // −x-gaveln (s-intervall; platserna ges av TERRACE)
 export const CAM_PLATFORM = { x0: -3.6, x1: 3.6, rows: [2, 5] };          // kamerabalkong, övre +z
 
 // Trappor (s-lägen för mittlinjen), bredd 1.1 m
@@ -52,7 +48,7 @@ const aisleLower = [], aisleUpper = [];
 for (const [a] of [S.sideP, S.sideN]) for (const u of [0.02, 0.25, 0.5, 0.75, 0.98]) { aisleLower.push(a + SX * u); aisleUpper.push(a + SX * u); }
 for (const [a] of [S.c1, S.c2, S.c3, S.c4]) { aisleLower.push(a + ARC * 0.5); aisleUpper.push(a + ARC * 0.5); }
 aisleLower.push(S.endP[0] + SZ * 0.5);
-export const AISLES = { lower: aisleLower, upper: aisleUpper };
+const AISLES = { lower: aisleLower, upper: aisleUpper };
 const AISLE_W = 1.15;
 
 function arcLenFactor(s, d) { return pt(s).arc ? Math.max(0.2, stretch(s, d)) : 1; }

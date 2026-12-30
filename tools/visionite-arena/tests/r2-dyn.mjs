@@ -11,21 +11,20 @@ const mean = a => a.reduce((x, y) => x + y, 0) / a.length, f = (x, n = 2) => x.t
 const stat = a => `n=${a.length} mean ${f(mean(a))} p50 ${f(pct(a, 0.5))} p90 ${f(pct(a, 0.9))} p99 ${f(pct(a, 0.99))} max ${f(pct(a, 1))}`;
 const m4 = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3();
 const wp = (sk, bone, x, y, z, out) => out.set(x, y, z).applyMatrix4(m4.multiplyMatrices(sk.bones[bone].matrixWorld, sk.skeleton.boneInverses[bone]));
-const acc = [], lat = [], spd = [], rollErr = [], effs = [], revT = [];
-const prev = all.map(p => ({ vx: 0, vz: 0, run: [null, null], yaw: [null, null] }));
+const acc = [], lat = [], spd = [], rollErr = [], effs = [];
+const prev = all.map(() => ({ vx: 0, vz: 0, run: [null, null] }));
 const slipBy = {}, yawRate = [], yawRateOn = [];
 let stopEv = 0, stopFrames = 0, inStop = all.map(() => 0), stopDur = [];
 let pivFrames = 0, backFrames = 0, skFrames = 0, one = 0;
-const leanBy = {};
 for (let i = 0; i < 60 * SECS; i++) {
   if (i % 3600 === 1800) game.forceGoal((i / 3600 | 0) % 2);
   if (game.phase === 'goal' && game.phaseT > 8.4) game.startFaceoff([0, 0]);
   const tele = all.map(p => [p.x, p.z, p.sit, p.number]);
   game.update(dt); game.events.length = 0;
   all.forEach((p, k) => {
-    p.t = i / 60; const sk = sks[k]; sk.pose(p); const K = sk.K, pr = prev[k];
+    p.t = i / 60; const sk = sks[k]; sk.pose(p); const pr = prev[k];
     const jump = Math.hypot(p.x - tele[k][0], p.z - tele[k][1]) > 0.5 || p.sit !== tele[k][2] || p.number !== tele[k][3];
-    if (p.goalie || p.official || p.sit || jump) { pr.vx = p.vx; pr.vz = p.vz; pr.run = [null, null]; pr.yaw = [null, null]; return; }
+    if (p.goalie || p.official || p.sit || jump) { pr.vx = p.vx; pr.vz = p.vz; pr.run = [null, null]; return; }
     sk.root.updateMatrixWorld(true);
     if (game.phase === 'play') {
       skFrames++;

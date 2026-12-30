@@ -278,7 +278,6 @@ export async function derbyKvall(only = null) {
         $('lowBig').textContent = 'SLUTRESULTAT'; $('lowSmall').textContent = 'BJÖRKLÖVEN 2–1 SKELLEFTEÅ AIK';
         $('lower').classList.remove('away'); $('lower').classList.add('on');
         const f = S.fx; f.cheerH = 1.3; f.show = 7; world.rink.sargLed.show(4); world.arena.ribbon.show(1); f.ledHold = 12;
-        f.banner = 'SEGER!'; f.bannerT = 12;
         d.queue = [{ cam: 'devils', dur: 3.2 }, { cam: 'beauty', dur: 9 }]; d.cur = null; S.setAuto();
         return false;
       }
