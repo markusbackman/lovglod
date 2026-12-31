@@ -151,7 +151,8 @@ statussidan.
 
 **Kunden — hemma:**
 
-1. Kopplar in lampan → grön puls, nätet `LövGlöd-Setup-XXXX` dyker upp.
+1. Kopplar in lampan → segerdansen i 25 sekunder, sedan grön puls. Nätet `LövGlöd-Setup-XXXX`
+   dyker upp direkt.
 2. Ansluter med mobilen och ser bara WiFi-formuläret: välj nätverk, skriv
    lösenord, spara.
 3. Lampan ansluter och glöden blir gul.

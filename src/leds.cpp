@@ -598,16 +598,21 @@ void drawWinComets() {
     }
 }
 
-// Segerdansen: guld- och gröna block jagar utåt från mitten medan laget tackar
-// publiken, och de sista sekunderna tonar över i segerläget.
-void drawDance(float dt) {
-    const uint32_t age = clk() - gModeSince;
+// Segerdansens block, i fx: guld och grönt som jagar utåt från mitten.
+void danceBlocks(uint32_t age) {
     const float    c   = (gCount - 1) / 2.0f;
     const CRGB     green = CHSV(104, 255, 170);
     for (uint16_t i = 0; i < gCount; i++) {
         const int ph = (int)floorf((fabsf(i - c) - age / 1000.0f * 12) / 4);
         fx[i] = (ph & 1) ? gold(170, 190) : green;
     }
+}
+
+// Segerdansen: guld- och gröna block jagar utåt från mitten medan laget tackar
+// publiken, och de sista sekunderna tonar över i segerläget.
+void drawDance(float dt) {
+    const uint32_t age = clk() - gModeSince;
+    danceBlocks(age);
     spawnSparkles(20, dt);
 
     const uint32_t blendFrom = DANCE_MS - 5000;
@@ -1058,9 +1063,32 @@ void applySigh() {
 // mättnad, för den gnutta vitt som gör rött mjukare gör grönt mintfärgat och
 // därmed omöjligt att läsa som lagets färg. Rött tål 235 och blir mindre platt
 // av det.
+constexpr uint8_t PORTAL_HUE = 104;          // Björklövens gröna
+
 void drawPortal(uint8_t hue, uint8_t sat) {
     const uint8_t v = beatsin8(20, 25, 190);
     fill_solid(leds, gCount, CHSV(hue, sat, v));
+}
+
+// Uppackningen: segerdansen, som tonar över i den gröna pulsen. Pulsen går på
+// klockan och inte på lägets ålder, så bytet till LED_PORTAL efteråt syns inte.
+void drawWelcome(float dt) {
+    const uint32_t age = clk() - gModeSince;
+    drawPortal(PORTAL_HUE, 255);
+    if (age >= WELCOME_MS) return;
+
+    danceBlocks(age);
+    const uint32_t left = WELCOME_MS - age;
+    if (left > WELCOME_OUT_MS) {
+        memcpy(leds, fx, gCount * sizeof(CRGB));
+        spawnSparkles(20, dt);
+    } else {
+        const uint8_t keep = (uint8_t)(255 * smoothf(left / (float)WELCOME_OUT_MS));
+        for (uint16_t i = 0; i < gCount; i++) nblend(leds[i], fx[i], keep);
+    }
+    updateSparkles();
+    if (age < WELCOME_IN_MS)
+        nscale8(leds, gCount, (uint8_t)(255 * smoothf(age / (float)WELCOME_IN_MS)));
 }
 
 void drawConnecting() {
@@ -1180,6 +1208,8 @@ void renderFrame() {
         forceMode(gLocked ? gLockedMode : LED_STANDBY);
     if (gMode == LED_DANCE && now - gModeSince >= DANCE_MS)
         forceMode(gLocked ? gLockedMode : LED_VICTORY);
+    if (gMode == LED_WELCOME && now - gModeSince >= WELCOME_MS)
+        forceMode(gLocked ? gLockedMode : LED_PORTAL);
 
     // Köade mål vars tv-fördröjning gått ut. Flera kan förfalla samma bildruta;
     // fireGoal() staplar dem då precis som två snabba mål i realtid.
@@ -1206,7 +1236,7 @@ void renderFrame() {
 
     switch (gMode) {
         case LED_BOOT:       drawBoot();       break;
-        case LED_PORTAL:       drawPortal(104, 255); break;   // Björklövens gröna
+        case LED_PORTAL:       drawPortal(PORTAL_HUE, 255); break;
         case LED_PORTAL_RETRY: drawPortal(0, 235);   break;   // röd
         case LED_CONNECTING: drawConnecting(); break;
         case LED_WORKING:    drawWorking();    break;
@@ -1221,6 +1251,7 @@ void renderFrame() {
         case LED_WALKON_BLOCKS: drawWalkonBlocks(gModeSince); break;
         case LED_WALKON_LINE:   drawWalkonLine(gModeSince);   break;
         case LED_COUNTDOWN:     drawCountdown(dt);            break;
+        case LED_WELCOME:       drawWelcome(dt);              break;
 
         case LED_STANDBY:
         default:
@@ -1236,6 +1267,7 @@ void renderFrame() {
     // Lampläget skalar bara det som skickas ut — leds[] lämnas orört, flera
     // effekter bygger vidare på förra bildrutan.
     const bool setup = gMode == LED_PORTAL || gMode == LED_PORTAL_RETRY ||
+                       gMode == LED_WELCOME ||
                        (gShowSetup && (gMode == LED_BOOT || gMode == LED_CONNECTING ||
                                        gMode == LED_WORKING));
     const float target = gDark && !gLocked && !setup ? 0.0f : 1.0f;
@@ -1373,6 +1405,7 @@ const char *modeName(LedMode m) {
         case LED_WALKON_BLOCKS: return "Intåg — grönt och gult som byter";
         case LED_WALKON_LINE:   return "Intåg — grön linje från mitten";
         case LED_COUNTDOWN:     return "Matchdag — ljusshow som räknar ner";
+        case LED_WELCOME:       return "Första starten — segerdans, sedan grön puls";
     }
     return "?";
 }
