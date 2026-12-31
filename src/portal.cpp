@@ -811,6 +811,7 @@ void handleForget() {
 // skruvar — seriemonitorn är ingen väg. Samma tangenter som där, som knappar.
 struct DemoButton { char key; const char *label; };
 const DemoButton kLightButtons[] = {
+    {'f', "Första starten — segerdans, sedan grön puls (25 s)"},
     {'6', "Standby — långsam gul glöd"},
     {'7', "Vann senast — gröna kometer"},
     {'8', "Matchglöd — som vanligt"},

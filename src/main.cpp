@@ -132,6 +132,7 @@ static const DemoItem kDemo[] = {
     {'y', "nyårsafton, champagne",         LED_STANDBY,      false, 0, 0, HOLIDAY_NEW_YEAR, -3 * 3600 * 1000},
     {'t', "tolvslaget, nedräkning och fyrverkeri", LED_STANDBY, false, 0, 0, HOLIDAY_NEW_YEAR,
      -(int32_t)DEMO_MIDNIGHT_PRE_MS},
+    {'f', "första starten, segerdans och grön puls", LED_WELCOME, false, 0, 0},
 };
 static const uint8_t kDemoCount = sizeof(kDemo) / sizeof(kDemo[0]);
 
@@ -288,9 +289,10 @@ static void demoLoop() {
         Leds::lockMode(LED_BOOT);            // spela om flödet med paus emellan
     }
 
-    // Pausen och segerdansen tar slut; spela om dem med en stund emellan.
+    // Pausen, segerdansen och välkomstljuset tar slut; spela om dem med en stund emellan.
     if ((m == LED_INTERMISSION && millis() - gDemoTick > 70000) ||
-        (m == LED_DANCE && millis() - gDemoTick > DANCE_MS + 8000)) {
+        (m == LED_DANCE && millis() - gDemoTick > DANCE_MS + 8000) ||
+        (m == LED_WELCOME && millis() - gDemoTick > WELCOME_MS + 8000)) {
         demoSelect(gDemoIdx);
         return;
     }
@@ -1334,7 +1336,15 @@ static void enterPortal(bool credentialsFailed) {
     // kvar fulltänd från uppstartsflödet när den gör det.
     gPortalRetry = credentialsFailed;
     if (credentialsFailed) OfflineLog::noteSetup();
-    Leds::setMode(credentialsFailed ? LED_PORTAL_RETRY : LED_PORTAL);
+    // Den som packar upp lampan får segerdansen först, sedan den gröna pulsen.
+    // Vid strömpåslag och efter "Glöm WiFi", men inte efter en krasch eller ett
+    // spänningsfall, och inte förrän montören valt list: dessförinnan är det
+    // listprovet som ska synas. Nätet är öppet hela tiden. Dansen tonas in från
+    // svart, så lasten är låg när radion startar.
+    const esp_reset_reason_t why = esp_reset_reason();
+    const bool welcome = !credentialsFailed && settings.ledStrip != LED_STRIP_UNSET &&
+                         (why == ESP_RST_POWERON || why == ESP_RST_SW);
+    Leds::setMode(credentialsFailed ? LED_PORTAL_RETRY : welcome ? LED_WELCOME : LED_PORTAL);
     Leds::blank();
 
     Portal::startAccessPoint();

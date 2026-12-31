@@ -19,7 +19,8 @@ enum LedMode : uint8_t {
     LED_DANCE,       // slutsignal, vi vann: segerdans, sedan segerläget
     LED_WALKON_BLOCKS,// intåg: block i grönt och gult som byter färg, som sargen
     LED_WALKON_LINE, // intåg: grön linje som växer ut från mitten
-    LED_COUNTDOWN    // matchdag: läktaren fylls och strålkastare sveper, fram till intåget
+    LED_COUNTDOWN,   // matchdag: läktaren fylls och strålkastare sveper, fram till intåget
+    LED_WELCOME      // uppackningen: segerdansen en stund, sedan LED_PORTAL
 };
 
 // Det listen behöver veta om matchen för att rita matchljuset. main.cpp räknar

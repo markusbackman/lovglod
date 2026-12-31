@@ -365,6 +365,11 @@
 // Segerdansen vid slutsignalen, innan segerläget tar vid. En halvtimme, så
 // att firandet håller i sig medan man fortfarande njuter av vinsten.
 #define DANCE_MS            (30UL * 60 * 1000)
+// Välkomstljuset: segerdansen innan den gröna pulsen, när en lampa utan sparat
+// WiFi får ström. WELCOME_MS är hela tiden, inklusive övertoningen till pulsen.
+#define WELCOME_MS          25000
+#define WELCOME_IN_MS       1500    // tonas in från svart, se enterPortal()
+#define WELCOME_OUT_MS      3000
 // Suck vid motståndarmål: listen faller ihop och hämtar sig.
 #define SIGH_MS             4000
 

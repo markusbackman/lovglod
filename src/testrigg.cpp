@@ -95,7 +95,7 @@ const ModeKey kModes[] = {
     {LED_ERROR, "error"},           {LED_INTERMISSION, "intermission"},
     {LED_OVERTIME, "overtime"},     {LED_DANCE, "dance"},
     {LED_WALKON_BLOCKS, "walkon_blocks"}, {LED_WALKON_LINE, "walkon_line"},
-    {LED_COUNTDOWN, "countdown"},
+    {LED_COUNTDOWN, "countdown"},   {LED_WELCOME, "welcome"},
 };
 
 const char *modeKey(LedMode m) {
