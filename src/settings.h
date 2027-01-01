@@ -33,14 +33,6 @@ struct Settings : CoreSettings {
     uint8_t idleSet;          // bitar ur IdleFx
     uint8_t idleDwellMin;     // minuter per effekt i växlingen
 
-    // Ljusshowen som räknar ner på matchdagen, se COUNTDOWN_S i config.h.
-    // Alltid på sedan v1.9.0-rc9: load() sätter den, statussidan har ingen ruta.
-    bool    countdown;
-
-    // Helgljuset: julafton, juldagen och nyår, se setHoliday() i leds.h.
-    // Alltid på sedan v1.9.0-rc9, som countdown.
-    bool    holidays;
-
     // Segerläget. Fönstret räknas från när lampan fick veta om vinsten, så det
     // går inte att räkna fram på nytt efter en omstart — sluttiden måste ligga
     // kvar i NVS. victoryGame är matchens nedsläppstid och används som identitet

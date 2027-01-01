@@ -53,8 +53,8 @@ extern "C" bool verifyRollbackLater() { return true; }
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 // ── Tillstånd ───────────────────────────────────────────────────────────────
-enum class AppState { Boot, Portal, Connecting, Online };
-static AppState  gState = AppState::Boot;
+enum class AppState { Portal, Connecting, Online };
+static AppState  gState = AppState::Portal;
 
 static NextGame  gNext;
 static LiveScore gScore;            // senast kända ställning i pågående match
@@ -905,7 +905,7 @@ static bool walkonMode(const LiveInfo &li, LedMode &out) {
 static bool pushActive();
 
 static bool countdownActive(int32_t &left) {
-    if (!settings.countdown || !gNext.valid || !gTimeSynced || pushActive()) return false;
+    if (!gNext.valid || !gTimeSynced || pushActive()) return false;
     left = (int32_t)(gNext.startUtc - time(nullptr));
     if (left <= WALKON_START_S || left > COUNTDOWN_S) return false;
     if (gInLiveWindow) {
@@ -1012,7 +1012,7 @@ static int32_t gNyMs       = 0;          // nyår: ms i förhållande till tolvs
 static Holiday holidayNow(int32_t &msFromMidnight) {
     msFromMidnight = 0;
     // Testriggens bildrutor ska bli desamma vilken dag natten än kör.
-    if (!settings.holidays || !gTimeSynced || Testrigg::testMode()) return HOLIDAY_NONE;
+    if (!gTimeSynced || Testrigg::testMode()) return HOLIDAY_NONE;
     struct timeval tv;
     gettimeofday(&tv, nullptr);
     struct tm lt;
@@ -1877,10 +1877,6 @@ void loop() {
             Leds::setDark(status.dark);
             break;
         }
-
-        case AppState::Boot:
-        default:
-            break;
     }
     OfflineLog::loop(insideLiveWindow() || (gInLiveWindow && (gState == AppState::Online || pushActive())));
 }

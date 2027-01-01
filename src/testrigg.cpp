@@ -267,10 +267,8 @@ void cmdSettings() {
     d["idleCycle"]  = settings.idleCycle;
     d["idleSet"]    = settings.idleSet;
     d["idleDwell"]  = settings.idleDwellMin;
-    d["countdown"]  = settings.countdown;
-    d["holidays"]   = settings.holidays;
-    d["teleBasic"]  = settings.statsBasic;
-    d["teleExt"]    = settings.statsExtended;
+    d["countdown"]  = true;
+    d["holidays"]   = true;
     d["victoryUntil"] = settings.victoryUntil;
     ok("settings", d);
 }
