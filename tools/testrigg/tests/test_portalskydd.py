@@ -2,13 +2,15 @@
 styra lampan — varken med ett dolt formulär (CSRF) eller genom att peka om sin
 egen domän till lampans IP (DNS-rebinding).
 
-Prövar src/request_guard.cpp, logiken portalen kör före varje rutt, kompilerad
-för datorn. Behöver ingen lampa och körs därför också med --sim. Att lampan
+Prövar request_guard.cpp i lovglod-core, logiken portalen kör före varje rutt,
+kompilerad för datorn. Koden tas från senaste bygget (.pio/libdeps) eller från
+utcheckningen i LOVGLOD_CORE. Behöver ingen lampa och körs därför också med --sim. Att lampan
 faktiskt svarar 403 prövar test_portal.py mot en riktig lampa.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,7 +19,8 @@ import pytest
 
 pytestmark = [pytest.mark.smoke, pytest.mark.portal]
 
-SRC = Path(__file__).resolve().parents[3] / "src"
+REPO = Path(__file__).resolve().parents[3]
+SRC = Path(os.environ.get("LOVGLOD_CORE") or REPO / ".pio/libdeps/esp32dev/lovglod-core") / "src"
 IP, NAME = "192.168.1.37", "lovglod"
 
 DRIVER = r"""
@@ -42,6 +45,8 @@ def guard(tmp_path_factory):
     cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
     if not cxx:
         pytest.skip("ingen C++-kompilator")
+    if not (SRC / "request_guard.cpp").exists():
+        pytest.skip("lovglod-core saknas: kör pio run först, eller sätt LOVGLOD_CORE")
     d = tmp_path_factory.mktemp("portalskydd")
     (d / "driver.cpp").write_text(DRIVER)
     exe = d / "guard"

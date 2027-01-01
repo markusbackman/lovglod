@@ -35,7 +35,7 @@ mellanslag emellan måste alla finnas med, | ger alternativ:
 Alla ramar tas emot och sparas i loggen ändå; filtret styr bara vad som visas.
 
 Kolumnen "fw" visar vilken ställning lampans findScorePair() skulle läsa ut ur
-ramen (src/shl.cpp), så att firmware kan jämföras mot vad strömmen faktiskt
+ramen (shl.cpp i lovglod-core), så att firmware kan jämföras mot vad strömmen faktiskt
 bär.
 
 Inga beroenden utanför Pythons standardbibliotek.
@@ -59,13 +59,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 
-# Måste stämma med include/config.h.
+# Måste stämma med shl_config.h i lovglod-core.
 LIVE_HOST = "game-broadcaster.s8y.se"
 TEAM_CODE = "IFB"
 TEAM_UUID = "4519-4519Rdei6"
 
 USER_AGENT = "LovGlod/live.py"
-SILENCE_S = 180            # samma gräns som ssePump() i src/shl.cpp
+SILENCE_S = 180            # samma gräns som ssePump() i shl.cpp i lovglod-core
 RETRY_S = 5
 MAX_FRAMES = 5000
 LIVE_WINDOW_S = 4 * 3600   # LIVE_WINDOW_POST_MS
@@ -160,7 +160,7 @@ def game_from_arg(arg: str | None) -> tuple[str | None, str]:
 # ─────────────────────────────────────────────────────────────────────────────
 #  Tolka ramar
 # ─────────────────────────────────────────────────────────────────────────────
-# Samma sökning som findScorePair() i src/shl.cpp: djupet först, platta fält
+# Samma sökning som findScorePair() i shl.cpp i lovglod-core: djupet först, platta fält
 # före nästlade lagobjekt.
 H_KEYS = ("homeScore", "homeGoals", "homeTeamScore", "homeResult")
 A_KEYS = ("awayScore", "awayGoals", "awayTeamScore", "awayResult")
