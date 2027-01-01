@@ -13,7 +13,7 @@
 //
 // Array och inte #define: ett makro slutar vid radslutet, så ett flerradigt
 // raw-string-literal går inte att stoppa in i ett. Headern inkluderas bara av
-// updater.cpp, så den interna länkningen kostar ingenting.
+// main.cpp, så den interna länkningen kostar ingenting.
 static const char OTA_PUBLIC_KEY_PEM[] = R"PEM(
 -----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0aqG3Mpzj/7cxyl9HvxC

@@ -59,6 +59,19 @@ Vad varje värde gör förklaras i [Ljusspråket](GLODEN.md#justera-beteendet).
 
 ---
 
+## Koden som delas med Hejaklack
+
+SHL-datan, uppdateringarna, driftstatistiken, nätverkskollen, WiFi-loggen,
+skyddet för portalen och de gemensamma inställningarna ligger i
+[lovglod-core](https://github.com/markusbackman/lovglod-core), som Hejaklack
+också bygger på. `platformio.ini` pekar ut exakt en commit där. Ändra koden i
+lovglod-core och flytta sedan pekaren; PlatformIO hämtar den vid nästa bygge.
+`beginCore()` i `src/main.cpp` berättar för den att den sitter i en lampa.
+
+Ska du prova en lokal ändring: byt raden mot `symlink:///sökväg/till/lovglod-core`.
+
+---
+
 ## Filer
 
 ```
@@ -66,12 +79,8 @@ platformio.ini          byggkonfiguration: firmware + kopplingstest
 include/config.h        all justerbar konfiguration
 src/main.cpp            tillståndsmaskin, schemaläggning
 src/leds.cpp            effekterna, ritas i egen FreeRTOS-task på kärna 1
-src/shl.cpp             SHL-API: HTTP(S)-poll + SSE-klient, val av datakälla
 src/portal.cpp          captive portal + statussida
-src/settings.cpp        NVS-lagring
-src/netcheck.cpp        nätverksdiagnostik (DNS/TCP) för /debug
-src/updater.cpp         signerad self-update från GitHub Releases
-src/telemetry.cpp       driftstatistiken, se nedan
+src/settings.cpp        lampans egna inställningar i NVS
 src/wiring_test.cpp     kopplingstest för listen, egen miljö (esp32dev_wiring)
 src/testrigg.cpp        testriggens #-kommandon över seriekabeln, se TESTA.md
 include/ota_pubkey.h    publik nyckel för OTA-signaturen
@@ -207,7 +216,7 @@ match](#spela-in-och-spela-upp-matcher), eller med knapparna på `/ljus`.
 
 `frames` är till för uppspelning av inspelade matcher. Varje ram har samma
 format som SSE-strömmen och går genom samma tolkning som strömmens ramar i
-`src/shl.cpp`: `liveState`, `gameTime`, skotten och ställningen. Så länge
+`shl.cpp` i lovglod-core: `liveState`, `gameTime`, skotten och ställningen. Så länge
 pushen bär `frames` — även en tom lista — styrs listen av hela matchljuset,
 som under en riktig match, i stället för att stå i `LED_LIVE`. Segerdansen
 körs vid vinst, men sparas inte som seger.
@@ -397,8 +406,8 @@ från en publicerad version och därför alltid uppdaterar vid första kollen.
 
 Enheten uppdaterar bara till en version som är **nyare** (semver: `1.2.0-rc1` <
 `1.2.0` < `1.2.1`, och `rc9` < `rc10`). En lampa i stabila kanalen tar
-dessutom aldrig en pre-release. Reglerna ligger i `lib/ota_policy/` och
-provas på datorn med `pio test -e native`.
+dessutom aldrig en pre-release. Reglerna ligger i `ota_policy.cpp` i
+lovglod-core och provas på datorn där, med `pio test -d ci/native`.
 
 Det fanns tidigare en gratis rollback: kryssa i *pre-release* på en trasig
 release, så installerade lamporna den förra. Den är borttagen med flit. Samma
@@ -590,7 +599,7 @@ och hur sent står i [Vad lampan vet om matchen](GLODEN.md#vad-lampan-vet-om-mat
 och i varje inspelnings README. Ramarna bär bland annat `liveState`,
 `gameTime`, skotten och `liveEvent` med `homeTeam.score`/`awayTeam.score`.
 
-Parsningen är ändå tolerant: `findScorePair()` i `src/shl.cpp` söker rekursivt
+Parsningen är ändå tolerant: `findScorePair()` i `shl.cpp` i lovglod-core söker rekursivt
 efter flera namnvarianter av ställningen, så att ett byte av fältnamn hos SHL
 inte släcker målen. Den senaste råa ramen syns på `http://lovglod.local/debug`.
 
@@ -606,10 +615,10 @@ Lampan skickar hälsorapporter till en Cloudflare Worker, `TELEMETRY_HOST` i
 binär och sorterar bara bort slumpmässigt skräp. Vad som skickas och när, och
 hur användaren slår av det, står i
 [Installera firmwaren](INSTALLERA.md#driftstatistik). Koden ligger i
-`src/telemetry.cpp`, mottagaren och dess databas i
+`telemetry.cpp` i lovglod-core, mottagaren och dess databas i
 [tools/telemetri](../tools/telemetri/README.md). En fork som inte ska rapportera
-till det här projektet sätter en egen `TELEMETRY_HOST` (eller `TELEMETRY_URL`)
-som byggflagga; `config.h` har `#ifndef`-skydd runt båda. Vad nästa rapport
+till det här projektet sätter en egen `TELEMETRY_HOST`
+som byggflagga; `config.h` har `#ifndef`-skydd runt den. Vad nästa rapport
 innehåller syns på `/debug`.
 
 ---
@@ -620,7 +629,7 @@ Enheten kör `setInsecure()` — inget certifikat valideras. shl.se ligger bakom
 Cloudflare som roterar certifikatkedjan, och en hårdkodad rot-CA skulle göra
 lampan tyst den dagen kedjan byts. Enheten läser bara publik matchdata och
 skickar aldrig något känsligt. Vill du ändå ha validering: byt `setInsecure()`
-mot `setCACert()` i `src/shl.cpp` och `src/updater.cpp`.
+mot `setCACert()` i `shl.cpp` och `updater.cpp` i lovglod-core.
 
 För firmware spelar det mindre roll numera — binären är signerad, se
 [Signerad firmware](#signerad-firmware). En angripare som kan byta ut svaret kan

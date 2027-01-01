@@ -23,15 +23,17 @@
 #include <soc/rtc_cntl_reg.h>
 
 #include "config.h"
+#include "ota_pubkey.h"
+#include <lovglod_core.h>
 #include "netlog.h"
 #include "settings.h"
 #include "leds.h"
 #include "portal.h"
-#include "shl.h"
-#include "updater.h"
-#include "netcheck.h"
-#include "offlinelog.h"
-#include "telemetry.h"
+#include <shl.h>
+#include <updater.h>
+#include <netcheck.h>
+#include <offlinelog.h>
+#include <telemetry.h>
 #include "testrigg.h"
 #include "vakthund.h"
 
@@ -784,7 +786,6 @@ static uint32_t tvDelayMs() { return (uint32_t)settings.goalDelayS * 1000; }
 // Utan tidsstämpel för målet, utan klocka eller med en orimlig fördröjning
 // (en uppspelad match är timmar gammal) väntar lampan hela inställningen från
 // ankomsten, som förut. Det kan bara bli för sent, aldrig för tidigt.
-static constexpr long SHL_LAG_MAX_S = 600;
 
 static uint32_t goalDelayMs(int home, int away) {
     const uint32_t full = tvDelayMs();
@@ -1549,6 +1550,51 @@ static void serviceNightlyRestart() {
     ESP.restart();
 }
 
+// ── Den gemensamma koden ────────────────────────────────────────────────────
+// SHL-datan, uppdateringarna, nätverkskollen, driftstatistiken och WiFi-loggen
+// ligger i lovglod-core, som Hejaklack också bygger på. Här får den veta att
+// den sitter i en lampa.
+
+// -1 = installationen gav upp.
+static void onOtaProgress(int pct) {
+    if (pct < 0) Leds::setMode(LED_STANDBY);
+    else         Leds::setUpdateProgress((uint8_t)pct);
+}
+
+// Lampans egna fält i den utökade rapporten.
+static void statsFields(JsonObject r) {
+    r["ledStack"]  = Leds::stackFree();
+    r["strip"]     = Leds::stripName(settings.ledStrip);
+    r["leds"]      = settings.ledCount;
+    r["bright"]    = settings.brightness;
+    r["mode"]      = (uint8_t)settings.lampMode;
+    r["goalDelay"] = settings.goalDelayS;
+    r["idleFx"]    = (uint8_t)settings.idleFx;
+    r["idleCycle"] = settings.idleCycle;
+}
+
+static void beginCore() {
+    LovGlodCore::Product p = {};
+    p.title        = "LövGlöd";
+    p.hostname     = DEVICE_HOSTNAME;
+    p.apPrefix     = AP_SSID_PREFIX;
+    p.userAgent    = "LovGlod/" FW_VERSION;
+    p.version      = FW_VERSION;
+    p.otaPublicKey = OTA_PUBLIC_KEY_PEM;
+    p.otaAsset     = OTA_ASSET_NAME;
+    p.otaManifest  = OTA_MANIFEST_NAME;
+    p.statsHost    = TELEMETRY_HOST[0] ? TELEMETRY_HOST : nullptr;
+    p.statsKey     = TELEMETRY_KEY;
+    p.statsProduct = "lovglod";
+    LovGlodCore::Hooks h = {};
+    h.otaProgress = onOtaProgress;
+    h.flashBegin  = Leds::flashBegin;
+    h.flashEnd    = Leds::flashEnd;
+    h.statsFields = statsFields;
+    h.statsSent   = Testrigg::noteTelemetry;
+    LovGlodCore::begin(p, h, settings, Logg);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 void setup() {
     const uint8_t bod = raiseBrownoutLevel();
@@ -1584,9 +1630,9 @@ void setup() {
         Logg.printf("[boot] tre brownouts i rad — brownoutgränsen kvar på nivå %u\n", bod);
 
     settings.load();
+    beginCore();
     settings.noteBoot(esp_reset_reason() == ESP_RST_POWERON, status.resetAbnormal);
     OfflineLog::begin(settings.bootCount, esp_reset_reason(), gNightlyBoot);
-    WiFi.onEvent(OfflineLog::wifiEvent);
     Logg.printf("[boot] start nr %lu, %lu onormala omstarter sedan strömpåslag\n",
                   (unsigned long)settings.bootCount, (unsigned long)settings.abnormalBoots);
     Logg.printf("[boot] lampans kod: %s\n", settings.supportCode().c_str());
