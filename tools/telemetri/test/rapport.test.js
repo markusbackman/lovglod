@@ -117,3 +117,29 @@ describe("rapportens kropp", () => {
     expect((await post({ v: 2, id: hex() }, { "x-lovglod-key": "fel" })).status).toBe(401);
   });
 });
+
+describe("två produkter i samma flotta", () => {
+  it("listan, signalen och veckobrevet skiljer LövGlöd från Hejaklack", async () => {
+    const old = hex(), lamp = hex(), face = hex();
+    await report(old, { name: undefined, fw: "1.9.0" });                      // före fältet product
+    await report(lamp, { product: "lovglod", fw: "1.10.0", strip: "WS2812", leds: 60 });
+    await report(face, { product: "hejaklack", name: undefined, fw: "0.2.0", board: "LCD 1.46", theme: "guld" });
+    expect(pushes.map((p) => p.title)).toEqual([
+      `Ny LövGlöd: Lampa ${old.slice(0, 4)}`, "Ny LövGlöd: Falsk", `Ny Hejaklack: Hejaklack ${face.slice(0, 4)}`]);
+    expect(pushes[2].message).toContain("LCD 1.46");
+
+    const get = (path) => worker.fetch(new Request(`https://telemetri.test${path}`, {
+      headers: { authorization: "Bearer ratt-losenord-0123" } }), ENV, createExecutionContext());
+    const list = Object.fromEntries((await (await get("/v1/lampor")).json()).map((l) => [l.id, l]));
+    expect([old, lamp, face].map((id) => list[id].product)).toEqual(["lovglod", "lovglod", "hejaklack"]);
+    expect(list[face]).toMatchObject({ board: "LCD 1.46", theme: "guld", strip: null });
+
+    // Gammal nog att påminnas om en ny version: bara LövGlöd 1.9.0 ligger efter.
+    await env.DB.prepare("UPDATE lamps SET first_seen = first_seen - 3 * 86400").run();
+    const html = await (await get("/v1/veckobrev")).text();
+    expect(html).toContain("Versioner, LövGlöd");
+    expect(html).toContain("Versioner, Hejaklack");
+    expect(html).toContain("Kör 1.9.0, nyaste LövGlöd är 1.10.0");
+    expect(html).not.toContain("Kör 0.2.0");
+  });
+});

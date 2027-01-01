@@ -1,6 +1,7 @@
-// LövGlöd driftstatistik — tar emot lampornas hälsorapporter och sparar dem i D1.
+// Driftstatistik för LövGlöd och Hejaklack — tar emot hälsorapporterna och sparar dem i D1.
+// "Lampa" är här båda sorterna; fältet product i rapporten skiljer dem åt.
 //
-//   POST /v1/rapport               från lampan, se src/telemetry.cpp
+//   POST /v1/rapport               från lampan, se telemetry.cpp
 //   GET  /                         översiktssidan över alla lampor
 //   POST /logga-in, /logga-ut      skapar och tar bort en inloggningssession
 //   GET  /v1/lampor                senaste läget per lampa        (ADMIN_TOKEN)
@@ -18,7 +19,7 @@
 import page from "./dashboard.html";
 import logo from "./logo.svg";
 import icon from "./icon.svg";
-import { mail, manyNewLamps, newLamp, weekly } from "./brev.js";
+import { PRODUCT_SQL, mail, manyNewLamps, newLamp, weekly } from "./brev.js";
 
 const MAX_BODY = 32 * 1024;
 const MIN_GAP_S = 5 * 60;          // en lampa rapporterar var 6:e timme eller dygn; tätare än så är fel
@@ -355,7 +356,10 @@ async function lamps(env) {
   const { results } = await env.DB.prepare(
     `SELECT l.id, l.name, l.fw, l.first_seen, l.last_seen,
             r.beta, r.up, r.boots, r.bad_boots, r.reset, r.heap, r.min_heap, r.rssi, r.shl_err, r.sse_re,
-            COALESCE(json_extract(r.body, '$.lvl'), 2) AS lvl
+            COALESCE(json_extract(r.body, '$.lvl'), 2) AS lvl,
+            ${PRODUCT_SQL} AS product,
+            json_extract(r.body, '$.board') AS board, json_extract(r.body, '$.theme') AS theme,
+            json_extract(r.body, '$.strip') AS strip, json_extract(r.body, '$.leds') AS leds
        FROM lamps l LEFT JOIN reports r ON r.id = l.last_report
       ORDER BY l.last_seen DESC`
   ).all();
