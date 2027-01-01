@@ -32,9 +32,6 @@ jobs:
       - name: Bygg
         run: pio run -e esp32dev
 
-      - name: Värdtester
-        run: pio test -e native
-
       - name: Ladda upp binär
         uses: actions/upload-artifact@v4
         with:

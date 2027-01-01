@@ -15,8 +15,8 @@
 #include "leds.h"
 #include "portal.h"
 #include "settings.h"
-#include "shl.h"
-#include "telemetry.h"
+#include <shl.h>
+#include <telemetry.h>
 
 namespace Testrigg {
 
@@ -95,7 +95,7 @@ const ModeKey kModes[] = {
     {LED_ERROR, "error"},           {LED_INTERMISSION, "intermission"},
     {LED_OVERTIME, "overtime"},     {LED_DANCE, "dance"},
     {LED_WALKON_BLOCKS, "walkon_blocks"}, {LED_WALKON_LINE, "walkon_line"},
-    {LED_COUNTDOWN, "countdown"},
+    {LED_COUNTDOWN, "countdown"},   {LED_WELCOME, "welcome"},
 };
 
 const char *modeKey(LedMode m) {
@@ -232,7 +232,7 @@ void cmdStatus() {
         JsonObject rs = d["wifiReasons"].to<JsonObject>();
         for (uint8_t i = 0; i < gReasonCount; i++) rs[String(gReasons[i].code)] = gReasons[i].count;
     }
-    d["nvsWrites"]     = Settings::nvsWrites();
+    d["nvsWrites"]     = settings.nvsWrites();
     nvs_stats_t ns;
     if (nvs_get_stats(nullptr, &ns) == ESP_OK) {
         d["nvsUsed"] = ns.used_entries;
@@ -258,8 +258,8 @@ void cmdSettings() {
     d["otaPending"] = settings.otaPendingVersion;
     d["dbgpush"]    = settings.debugPush;
     d["goalDelay"]  = settings.goalDelayS;
-    d["teleBasic"]  = settings.telemetryBasic;
-    d["teleExt"]    = settings.telemetryExtended;
+    d["teleBasic"]  = settings.statsBasic;
+    d["teleExt"]    = settings.statsExtended;
     d["teleAvail"]  = Telemetry::available();
     d["lampMode"]   = (int)settings.lampMode;
     d["leadMin"]    = settings.matchLeadMin;

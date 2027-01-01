@@ -20,12 +20,11 @@ export const S = {
   endN: [2 * SX + 3 * ARC + SZ, 2 * SX + 3 * ARC + 2 * SZ],  // −x-gaveln
   c4: [2 * SX + 3 * ARC + 2 * SZ, PERIM],
 };
-export const sAtSideP = x => x + SX / 2;                 // s för ett x på +z-sidan
 export const sAtSideN = x => S.sideN[0] + (SX / 2 - x);  // s för ett x på −z-sidan
 
 // Hörnradien d meter utanför sargen: sargen och glaset följer rinkens runda hörn,
 // läktarna rätas ut till husets raka form med nästan fyrkantiga hörn.
-export const cornerR = d => d <= 0.6 ? RC + d : Math.max(1.2, RC + d - 3.0 * (d - 0.6));
+const cornerR = d => d <= 0.6 ? RC + d : Math.max(1.2, RC + d - 3.0 * (d - 0.6));
 
 // Punkt på konturen vid s (meter längs sargen), förskjuten d meter utåt.
 // Raksträckorna behåller sitt x/z (trappor blir vinkelräta); hörnets s-intervall
@@ -64,7 +63,7 @@ export function pt(s, d = 0) {
 export function stretch(s, d) { const a = pt(s - 0.05, d), b = pt(s + 0.05, d); return Math.hypot(b.x - a.x, b.z - a.z) / 0.1; }
 
 // Provpunkter i s för ett intervall: segmentgränser + tät delning i bågarna.
-export function samples(s0, s1, arcStep = ARC / 40, lineStep = 1e9) {
+function samples(s0, s1, arcStep = ARC / 40, lineStep = 1e9) {
   const out = new Set([s0, s1]);
   const base = Math.floor(s0 / PERIM) * PERIM;
   for (let lap = base; lap <= s1; lap += PERIM) {

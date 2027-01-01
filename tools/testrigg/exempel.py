@@ -25,7 +25,7 @@ OUT = Path(__file__).resolve().parent / "exempel"
 
 MODES = ["boot", "portal", "portal_retry", "connecting", "working", "standby", "live", "goal",
          "victory", "updating", "error", "intermission", "overtime", "dance", "walkon_blocks",
-         "walkon_line", "countdown"]
+         "walkon_line", "countdown", "welcome"]
 CASES = MODES + ["live_lika", "live_leder", "live_under"]
 MATCHES = [("2026-09-19-DIF-IFB", 0, 0), ("2026-09-24-OHK-IFB", 4, 3), ("2026-09-26-IFB-FBK", 0, 5),
            ("2026-09-29-IFB-HV71", 4, 2), ("2026-10-01-IFB-VLH", 4, 2), ("2026-10-03-LHC-IFB", 3, 2),

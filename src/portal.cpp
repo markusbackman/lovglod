@@ -2,14 +2,14 @@
 #include "netlog.h"
 #include "config.h"
 #include "settings.h"
-#include "shl.h"
-#include "updater.h"
-#include "netcheck.h"
-#include "offlinelog.h"
-#include "telemetry.h"
+#include <shl.h>
+#include <updater.h>
+#include <netcheck.h>
+#include <offlinelog.h>
+#include <telemetry.h>
 #include "leds.h"
 #include "web_assets.h"   // web/, gzippat av tools/web_assets.py
-#include "request_guard.h"
+#include <request_guard.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
@@ -348,7 +348,7 @@ void handleSetup() {
     if (Telemetry::available()) {
         p += F("<input type=hidden name=telef value=1><label class=check>"
                "<input type=checkbox name=tele value=1");
-        if (settings.telemetryExtended) p += F(" checked");
+        if (settings.statsExtended) p += F(" checked");
         p += F("><span>Skicka utökad driftstatistik till den som byggt lampan — "
                "WiFi-signal, minne och inställningar. Inget om ditt nät eller hem.</span></label>");
     }
@@ -380,7 +380,7 @@ void handleSave() {
         OfflineLog::noteWifiChanged();
     settings.wifiSsid = ssid;
     settings.wifiPass = pass;
-    if (server.hasArg("telef")) settings.telemetryExtended = server.hasArg("tele");
+    if (server.hasArg("telef")) settings.statsExtended = server.hasArg("tele");
     settings.save();
     gSubmitted = true;
 
@@ -406,7 +406,7 @@ const char *backTo() { return server.hasArg("adv") ? "/?avancerat=1" : "/"; }
 void handleStatus() {
     const bool adv = server.hasArg("avancerat");
     String eyebrow = "v" FW_VERSION " · " + WiFi.localIP().toString();
-    if (settings.lampName.length()) eyebrow = htmlEscape(settings.lampName) + " · " + eyebrow;
+    if (settings.name.length()) eyebrow = htmlEscape(settings.name) + " · " + eyebrow;
     String p = head("LövGlöd — Admin", eyebrow.c_str(),
                     F("<img class=mark src=/logo.svg alt='LövGlöd'>"), "Läge: <b>" + htmlEscape(status.state) + "</b>");
     p += F("<h2>Status</h2><div class=card><table>");
@@ -515,7 +515,7 @@ void handleStatus() {
     p += String(settings.goalDelayS);
     p += F("'><label>Lampans namn (valfritt — står överst här och i driftstatistiken)</label>"
            "<input name=lampname maxlength=32 placeholder='LövGlöd i vardagsrummet' value='");
-    p += htmlEscape(settings.lampName);
+    p += htmlEscape(settings.name);
     p += F("'><button type=submit>Spara inställningar</button></form></div>"
            "<script>(function(){var m=document.querySelector('[name=lampmode]'),"
            "l=document.getElementById('lead'),f=function(){l.hidden=m.value!='1'};"
@@ -539,7 +539,7 @@ void handleStatus() {
         const String code = settings.supportCode();
         String body = "Hej!\n\n(Beskriv vad som händer här.)\n\n---\n"
                       "Lampans kod: " + code + "\n";
-        if (settings.lampName.length()) body += "Namn: " + settings.lampName + "\n";
+        if (settings.name.length()) body += "Namn: " + settings.name + "\n";
         body += "Firmware: v" FW_VERSION "\n"
                 "Läge: " + status.state + "\n"
                 "Senaste omstart: " + status.resetReason + "\n"
@@ -625,8 +625,8 @@ void handleStatus() {
     row("Uppdatering",      updateStatus());
     row("Kanal",            String(settings.otaBeta ? "Beta" : "Stabil"));
     if (Telemetry::available())
-        row("Driftstatistik", !settings.telemetryBasic   ? "Av"
-                              : settings.telemetryExtended ? "Utökad" : "Grund");
+        row("Driftstatistik", !settings.statsBasic   ? "Av"
+                              : settings.statsExtended ? "Utökad" : "Grund");
 
     p += F("</table></div>"
            "<h2>Fler inställningar</h2><div class=card><form method=POST action=/settings>"
@@ -644,7 +644,7 @@ void handleStatus() {
     if (Telemetry::available()) {
         p += F("<label>Driftstatistik — vad som skickas syns under Felsökning</label>"
                "<select name=tele>");
-        const bool b = settings.telemetryBasic, x = settings.telemetryExtended;
+        const bool b = settings.statsBasic, x = settings.statsExtended;
         opt("2", b && x,  "Utökad — hela hälsorapporten var 6:e timme");
         opt("1", b && !x, "Grund — version, omstarter och uppdateringar en gång per dygn");
         opt("0", !b,      "Av — skickar ingenting");
@@ -733,13 +733,13 @@ void handleSettings() {
             (uint8_t)constrain(server.arg("goaldly").toInt(), 0, GOAL_DELAY_MAX_S);
     if (server.hasArg("tele")) {
         const long lvl = server.arg("tele").toInt();
-        settings.telemetryBasic    = lvl >= 1;
-        settings.telemetryExtended = lvl >= 2;
+        settings.statsBasic    = lvl >= 1;
+        settings.statsExtended = lvl >= 2;
     }
     if (server.hasArg("lampname")) {
         String n = server.arg("lampname");
         n.trim();
-        settings.lampName = n.substring(0, 32);
+        settings.name = n.substring(0, 32);
     }
     settings.save();
     Leds::setBrightness(settings.brightness);
@@ -811,6 +811,7 @@ void handleForget() {
 // skruvar — seriemonitorn är ingen väg. Samma tangenter som där, som knappar.
 struct DemoButton { char key; const char *label; };
 const DemoButton kLightButtons[] = {
+    {'f', "Första starten — segerdans, sedan grön puls (25 s)"},
     {'6', "Standby — långsam gul glöd"},
     {'7', "Vann senast — gröna kometer"},
     {'8', "Matchglöd — som vanligt"},

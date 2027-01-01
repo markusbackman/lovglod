@@ -19,7 +19,15 @@ const RESET_SV = {
 const GONE_S = 30 * 86400;
 const WEEK_S = 7 * 86400;
 
-const lampName = (l) => l.name || `Lampa ${l.id.slice(0, 4)}`;
+// Produkterna som delar flotta. En rapport utan product kommer från en LövGlöd
+// som är äldre än fältet; ett okänt värde räknas också dit.
+const PRODUCTS = { lovglod: "LövGlöd", hejaklack: "Hejaklack" };
+export const PRODUCT_SQL =
+  "CASE json_extract(r.body, '$.product') WHEN 'hejaklack' THEN 'hejaklack' ELSE 'lovglod' END";
+const productOf = (p) => (p === "hejaklack" ? p : "lovglod");
+const shortName = (id, product) => `${product === "hejaklack" ? "Hejaklack" : "Lampa"} ${id.slice(0, 4)}`;
+
+const lampName = (l) => l.name || shortName(l.id, l.product);
 const kB = (b) => `${Math.round(b / 1024)} kB`;
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -77,14 +85,16 @@ export async function mail(env, { subject, html, text }) {
 // ── Ny lampa ───────────────────────────────────────────────────────────────
 
 export async function newLamp(env, r, total) {
-  const name = typeof r.name === "string" && r.name ? r.name.slice(0, 32) : `Lampa ${r.id.slice(0, 4)}`;
+  const product = productOf(r.product);
+  const name = typeof r.name === "string" && r.name ? r.name.slice(0, 32) : shortName(r.id, product);
   const facts = [
     `Firmware ${typeof r.fw === "string" ? r.fw.slice(0, 32) : "?"}${r.beta ? " (beta)" : ""}`,
     Number.isFinite(r.leds) ? `${r.leds} lysdioder${typeof r.strip === "string" ? ` ${r.strip.slice(0, 16)}` : ""}` : null,
+    typeof r.board === "string" ? r.board.slice(0, 32) : null,
     Number.isFinite(r.rssi) ? `WiFi ${r.rssi} dBm` : null,
   ].filter(Boolean);
-  const title = `Ny LövGlöd: ${name}`;
-  const message = `${facts.join(" · ")}\nFlottan har nu ${total} ${total === 1 ? "lampa" : "lampor"}.`;
+  const title = `Ny ${PRODUCTS[product]}: ${name}`;
+  const message = `${facts.join(" · ")}\nFlottan har nu ${total} ${total === 1 ? "enhet" : "enheter"}.`;
   await signal(env, {
     title, message, tags: ["bulb", "tada"],
     html: `<p><strong>${esc(name)}</strong> har anslutit flottan.</p><p>${esc(facts.join(" · "))}<br>` +
@@ -120,7 +130,8 @@ export async function weekly(env, now = Math.floor(Date.now() / 1000)) {
   const [lampsQ, eventsQ, reportsQ, prevQ] = await env.DB.batch([
     env.DB.prepare(
       `SELECT l.id, l.name, l.fw, l.first_seen, l.last_seen,
-              r.beta, r.up, r.bad_boots, r.reset, r.min_heap, r.rssi
+              r.beta, r.up, r.bad_boots, r.reset, r.min_heap, r.rssi,
+              ${PRODUCT_SQL} AS product
          FROM lamps l LEFT JOIN reports r ON r.id = l.last_report`
     ),
     env.DB.prepare(
@@ -147,11 +158,18 @@ export async function weekly(env, now = Math.floor(Date.now() / 1000)) {
   const prevActive = prevQ.results[0]?.n ?? 0;
 
   // Versioner bland lamporna som hörts av i veckan.
-  const versions = new Map();
-  for (const l of active) versions.set(l.fw || "?", (versions.get(l.fw || "?") || 0) + 1);
-  const versionList = [...versions].sort((a, b) => cmpVersion(b[0], a[0]));
-  const stable = active.filter((l) => l.fw && !l.fw.includes("-")).map((l) => l.fw);
-  const newest = stable.sort(cmpVersion).at(-1);
+  // Produkterna har var sin versionsserie och jämförs aldrig med varandra.
+  const fleets = Object.keys(PRODUCTS).map((product) => {
+    const own = active.filter((l) => l.product === product);
+    const versions = new Map();
+    for (const l of own) versions.set(l.fw || "?", (versions.get(l.fw || "?") || 0) + 1);
+    return {
+      product, count: own.length,
+      versions: [...versions].sort((a, b) => cmpVersion(b[0], a[0])),
+      newest: own.filter((l) => l.fw && !l.fw.includes("-")).map((l) => l.fw).sort(cmpVersion).at(-1),
+    };
+  }).filter((f) => f.count);
+  const newestOf = (product) => fleets.find((f) => f.product === product)?.newest;
   const betaCount = active.filter((l) => l.beta).length;
 
   const count = (t) => events.filter((e) => e.type === t).length;
@@ -177,8 +195,9 @@ export async function weekly(env, now = Math.floor(Date.now() / 1000)) {
     if (w?.min_heap != null && w.min_heap < LOW_HEAP) {
       act.push({ lamp: l, sev: 1, text: `Lite minne, ${kB(w.min_heap)} som lägst` });
     }
+    const newest = newestOf(l.product);
     if (newest && l.fw && !l.beta && cmpVersion(l.fw, newest) < 0 && now - l.first_seen > 2 * 86400) {
-      act.push({ lamp: l, sev: 0, text: `Kör ${l.fw}, nyaste i flottan är ${newest}` });
+      act.push({ lamp: l, sev: 0, text: `Kör ${l.fw}, nyaste ${PRODUCTS[l.product]} är ${newest}` });
     }
   }
   const failsBy = new Map();
@@ -208,7 +227,8 @@ export async function weekly(env, now = Math.floor(Date.now() / 1000)) {
   const range = `${dateSv(since)} – ${dateSv(now)}`;
   const delta = active.length - prevActive;
   const stats = [
-    ["Lampor i drift", `${active.length}${prevActive ? ` (${delta >= 0 ? "+" : ""}${delta} mot förra veckan)` : ""}`],
+    ["Enheter i drift", `${active.length}${prevActive ? ` (${delta >= 0 ? "+" : ""}${delta} mot förra veckan)` : ""}`],
+    ...(fleets.length > 1 ? fleets.map((f) => [`Varav ${PRODUCTS[f.product]}`, String(f.count)]) : []),
     ["Nya i veckan", String(newOnes.length)],
     ["Kända totalt", String(lamps.length)],
     ["Tysta just nu", String(lamps.filter((l) => now - l.last_seen > SILENT_S && now - l.last_seen < GONE_S).length)],
@@ -225,7 +245,7 @@ export async function weekly(env, now = Math.floor(Date.now() / 1000)) {
   const lines = [
     `Flottan ${range}`, "",
     ...stats.map(([k, v]) => `${k}: ${v}`), "",
-    "Versioner:", ...versionList.map(([v, n]) => `  ${v}: ${n}`), "",
+    ...fleets.flatMap((f) => [`Versioner, ${PRODUCTS[f.product]}:`, ...f.versions.map(([v, n]) => `  ${v}: ${n}`), ""]),
   ];
   if (newOnes.length) {
     lines.push("Nya lampor:", ...newOnes.map((l) => `  ${lampName(l)} — ${dateSv(l.first_seen)}, ${l.fw ?? "?"}`), "");
@@ -241,8 +261,8 @@ export async function weekly(env, now = Math.floor(Date.now() / 1000)) {
 <h2 style="margin:0 0 4px">Flottan vecka ${isoWeek(now)}</h2>
 <p style="margin:0 0 16px;color:#6b6b6b">${esc(range)}</p>
 <table style="border-collapse:collapse">${stats.map(([k, v]) => `<tr><td ${td}>${esc(k)}</td><td ${td}><strong>${esc(v)}</strong></td></tr>`).join("")}</table>
-<h3>Versioner</h3>
-<table style="border-collapse:collapse">${versionList.map(([v, n]) => `<tr><td ${td}><code>${esc(v)}</code>${v === newest ? " (nyast)" : ""}</td><td ${td}>${n}</td></tr>`).join("")}</table>
+${fleets.map((f) => `<h3>Versioner, ${PRODUCTS[f.product]}</h3>
+<table style="border-collapse:collapse">${f.versions.map(([v, n]) => `<tr><td ${td}><code>${esc(v)}</code>${v === f.newest ? " (nyast)" : ""}</td><td ${td}>${n}</td></tr>`).join("")}</table>`).join("\n")}
 ${newOnes.length ? `<h3>Nya lampor</h3><ul>${newOnes.map((l) => `<li><strong>${esc(lampName(l))}</strong> — ${esc(dateSv(l.first_seen))}, ${esc(l.fw ?? "?")}</li>`).join("")}</ul>` : ""}
 <h3>Att möjligen agera på</h3>
 ${todo.length ? `<ul>${todo.map((g) => `<li><span style="color:${SEV[g.sev]}">●</span> <strong>${esc(nameOf(g.id))}</strong>: ${esc(g.why.join("; "))}</li>`).join("")}</ul>` : "<p>Inget den här veckan.</p>"}

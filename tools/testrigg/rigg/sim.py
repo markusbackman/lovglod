@@ -20,7 +20,7 @@ import zlib
 
 MODES = ["boot", "portal", "portal_retry", "connecting", "working", "standby", "live", "goal",
          "victory", "updating", "error", "intermission", "overtime", "dance", "walkon_blocks",
-         "walkon_line", "countdown"]
+         "walkon_line", "countdown", "welcome"]
 
 
 class SimLamp:

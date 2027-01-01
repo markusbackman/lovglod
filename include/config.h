@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include <shl_config.h>   // laget, SHL:s servrar, matchfönstret och tv-fördröjningen, i lovglod-core
 
 // ─────────────────────────────────────────────────────────────
 //  Firmware
@@ -333,16 +334,11 @@
 #define MOOD_SMOOTH_MS      10000
 
 // Skottrycket är en avklingande summa per lag, i väggklocktid. Halveringstiden
-// avgör hur snabbt det glömmer. Tempot räknas mot ett normalt flöde på ~1,3
-// skott per minut väggtid (125 skott på ÖRE–IFB:s ~95 minuter i perioderna);
-// MOOD_SHOTS_HOT per minut är fullt ös.
-#define MOOD_SHOT_HALF_LIFE_S 180
+// (MOOD_SHOT_HALF_LIFE_S i shl_config.h) avgör hur snabbt det glömmer. Tempot
+// räknas mot ett normalt flöde på ~1,3 skott per minut väggtid (125 skott på
+// ÖRE–IFB:s ~95 minuter i perioderna); MOOD_SHOTS_HOT per minut är fullt ös.
 #define MOOD_SHOTS_CALM     1.0f
 #define MOOD_SHOTS_HOT      2.5f
-// Skott äldre än så här när de kommer räknas inte. Efter en återanslutning
-// skickar servern om hela matchens historik, och den ska inte se ut som ett
-// anfall.
-#define MOOD_SHOT_MAX_AGE_S 180
 
 // Hjärtslaget (slutspurt vid jämnt läge)
 #define HEART_REST_BPM      55
@@ -365,6 +361,11 @@
 // Segerdansen vid slutsignalen, innan segerläget tar vid. En halvtimme, så
 // att firandet håller i sig medan man fortfarande njuter av vinsten.
 #define DANCE_MS            (30UL * 60 * 1000)
+// Välkomstljuset: segerdansen innan den gröna pulsen, när en lampa utan sparat
+// WiFi får ström. WELCOME_MS är hela tiden, inklusive övertoningen till pulsen.
+#define WELCOME_MS          25000
+#define WELCOME_IN_MS       1500    // tonas in från svart, se enterPortal()
+#define WELCOME_OUT_MS      3000
 // Suck vid motståndarmål: listen faller ihop och hämtar sig.
 #define SIGH_MS             4000
 
@@ -438,29 +439,9 @@
 
 // TV-fördröjning. Live-datan från SHL kommer före tv-bilden — utan fördröjning
 // skulle lampan avslöja målet för alla i rummet innan det syns på skärmen.
-// Sekunder som tv:n ligger efter arenan, räknat från målets realWorldTime —
-// SHL:s egen fördröjning dras av (goalDelayMs() i main.cpp). 0 = av. Ställs
-// om på statussidan; det här är startvärdet, och lampor som uppgraderas från
-// den gamla räkningen lyfts hit en gång (Settings::load()).
-#define GOAL_DELAY_DEFAULT_S 35
-#define GOAL_DELAY_MAX_S     180    // taket i formuläret och vid inläsning
+// Startvärdet och taket (GOAL_DELAY_*) är lika för båda produkterna och ligger
+// i shl_config.h i lovglod-core.
 #define GOAL_QUEUE_MAX       6      // köade mål som väntar på att tändas
-
-// ─────────────────────────────────────────────────────────────
-//  Björklöven / SHL-API
-// ─────────────────────────────────────────────────────────────
-// Team-UUID för IF Björklöven i SHL:s eget API (verifierat 2026-08-24).
-#define SHL_TEAM_UUID   "4519-4519Rdei6"
-#define SHL_TEAM_CODE   "IFB"
-
-#define SHL_API_HOST    "www.shl.se"
-#define SHL_LIVE_HOST   "game-broadcaster.s8y.se"
-
-// Klubbsajten ligger på samma plattform som shl.se men har en matchlista som
-// tar med matchen som pågår just nu — den finns varken i upcoming-games eller
-// played-games. Enda vägen för en lampa som startar mitt i en match utan att
-// veta om den. Svaret är ~6 kB och listar bara Björklövens matcher.
-#define SHL_CLUB_HOST   "www.bjorkloven.com"
 
 // ─────────────────────────────────────────────────────────────
 //  Pollningsintervall
@@ -498,10 +479,6 @@
 // något om. Se ota_pubkey.h och tools/generate-ota-key.sh.
 #define OTA_MANIFEST_NAME "firmware.json"
 
-// Ge upp efter så här många misslyckade försök på samma version, så att en
-// trasig release inte får lampan att ladda ner 1 MB var 12:e timme för alltid.
-#define OTA_MAX_FAILURES 3
-
 // ── Rollback: när en ny firmware får kvittera sig som frisk ─────────────────
 // Bootloadern sätter en nyss installerad binär i PENDING_VERIFY. Kvitteras den
 // inte innan nästa omstart rullas den tillbaka och väljs aldrig mer.
@@ -536,10 +513,6 @@
 #define NIGHTLY_START_MIN      0                      // 00:00
 #define NIGHTLY_END_MIN        (5 * 60)               // 05:00, ingen omstart efter
 #define NIGHTLY_MIN_UPTIME_MS  (5UL * 60 * 60 * 1000)
-
-// Matchfönster: när enheten anses vara "på matchdag/live".
-#define LIVE_WINDOW_PRE_MS  (15UL * 60 * 1000)     // öppna 15 min före nedsläpp
-#define LIVE_WINDOW_POST_MS (4UL * 60 * 60 * 1000) // stäng 4 h efter start
 
 // Lampläget "Bara match": listen är släckt och tänds så här många minuter före
 // nedsläpp. Släcks igen vid slutsignalen, eller när matchfönstret stänger om
@@ -594,33 +567,16 @@
 //  Driftstatistik
 // ─────────────────────────────────────────────────────────────
 // Lampan skickar en liten hälsorapport till en Cloudflare Worker
-// (tools/telemetri/). Vad som skickas syns på lampans /debug-sida.
+// (tools/telemetri/). Vad som skickas syns på lampans /debug-sida. När den
+// skickas bestämmer telemetry.cpp i lovglod-core.
 //
-// Tom URL = ingen mottagare inbyggd, och då skickas ingenting oavsett vad
+// Tom värd = ingen mottagare inbyggd, och då skickas ingenting oavsett vad
 // inställningen säger. Nyckeln är inte hemlig — den ligger i varje binär. Den
 // finns för att sortera bort slumpmässigt skräp, inte för att stänga ute någon
 // som vill; Worker:n validerar och begränsar ändå varje anrop.
 #ifndef TELEMETRY_HOST
 #define TELEMETRY_HOST "lovglod-telemetri.lovglod.workers.dev"
 #endif
-#ifndef TELEMETRY_URL
-#define TELEMETRY_URL "https://" TELEMETRY_HOST "/v1/rapport"
-#endif
 #ifndef TELEMETRY_KEY
 #define TELEMETRY_KEY "lovglod-telemetri-1"
 #endif
-
-// Första rapporten skickas fem minuter efter uppkoppling: efter startens
-// SHL-hämtning, och efter att en ny firmware hunnit kvitteras (OTA_VALIDATE_
-// AFTER_MS), så att "ota_ok" följer med redan i den. Sedan var sjätte timme.
-// Worker:n kan svara med ett eget intervall, som då gäller tills nästa omstart.
-#define TELEMETRY_FIRST_MS    (5UL * 60 * 1000)
-#define TELEMETRY_INTERVAL_MS (6UL * 60 * 60 * 1000)
-#define TELEMETRY_BASIC_INTERVAL_MS (24UL * 60 * 60 * 1000)  // bara grunden
-#define TELEMETRY_RETRY_MS    (30UL * 60 * 1000)   // efter ett misslyckat försök
-#define TELEMETRY_MIN_S       (60UL * 60)          // golv för serverns intervall
-#define TELEMETRY_MAX_S       (48UL * 60 * 60)     // ...och tak
-
-// Händelser köas i RAM tills nästa rapport. Blir kön full slängs den äldsta —
-// statistiken får aldrig kosta lampan minne den behöver till annat.
-#define TELEMETRY_QUEUE_MAX   16

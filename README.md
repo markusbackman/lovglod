@@ -46,6 +46,7 @@ betyder att något står i vägen.
 | **Segerdans** | Guld och grönt jagar ut från mitten när slutsignalen går och Löven vunnit. |
 | **Segerläget** | Lugna guldkometer i tre timmar efter vinsten, sedan de gröna kometerna. |
 | **Uppdaterar** | En gul stapel som fylls med nedladdningen. |
+| **Första starten** | Segerdansen i 25 sekunder, sedan setup. Setup-nätet är öppet hela tiden. |
 | **Setup** | Grön puls — anslut med mobilen. |
 | **Ingen data** | Svagt rött andetag — SHL svarar inte. |
 

@@ -1,9 +1,8 @@
 const ROOT = decodeURIComponent(new URL('../src/', import.meta.url).pathname);
 const THREE = await import('three');
 const { Skater } = await import(ROOT + 'players.js');
-const { B, D } = await import(ROOT + 'body.js');
 const { Game } = await import(ROOT + 'game.js');
-const DEG = 180 / Math.PI, dt = 1 / 60, SECS = 600, TAU = Math.PI * 2;
+const DEG = 180 / Math.PI, dt = 1 / 60, SECS = 600;
 const pct = (arr, q) => { const s = Float64Array.from(arr).sort(); return s[Math.min(s.length - 1, Math.floor(q * s.length))]; };
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length, f = (x, n = 2) => x.toFixed(n);
 const stat = a => a.length ? `n=${a.length} mean ${f(mean(a))} p50 ${f(pct(a, 0.5))} p90 ${f(pct(a, 0.9))} p99 ${f(pct(a, 0.99))} max ${f(pct(a, 1))}` : 'none';
@@ -24,9 +23,7 @@ const lean = K => Math.atan2(K.neck.z - K.P.z, K.neck.y - K.P.y) * DEG;
 }
 // ── game statistics ──
 const game = new Game(), all = game.all;
-const sks = all.map(p => new Skater(p.team === 0 ? 'home' : p.team === 1 ? 'away' : 'ref', p.number, p.name, { goalie: p.goalie, hand: p.hand, noStick: !!p.official, upright: !!p.official, armband: p.official === 'ref' }));
-let play = 0, startHi = 0, startEp = 0; const wasStart = all.map(() => false), backSp = [], sideSp = [], effAt = { lo: [], hi: [] }, hRate = [], bfDrop = [], saveDist = [], glideTime = [], ownT = [];
-const leanSeries = all.map(() => []);
+let play = 0, startHi = 0, startEp = 0; const wasStart = all.map(() => false), backSp = [], sideSp = [], effAt = { hi: [] }, hRate = [], bfDrop = [], saveDist = [];
 let bf0 = [null, null];
 for (let i = 0; i < 60 * SECS; i++) {
   if (i % 3600 === 1800) game.forceGoal((i / 3600 | 0) % 2);

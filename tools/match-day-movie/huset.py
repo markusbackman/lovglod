@@ -15,7 +15,7 @@ import random
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 import bas
 import fansaker as fs

@@ -61,6 +61,18 @@ sitt eget nät `LövGlöd-Setup-XXXX`*. Grönt för att det inte är ett fel, de
 är bara din tur att göra något — och för att grönt och gult är lagets färger,
 så lampan håller sig till dem även innan den vet något om hockey.
 
+### `LED_WELCOME` — välkomstljuset
+
+När en lampa utan sparat WiFi får ström spelas segerdansen i 25 sekunder
+(`WELCOME_MS`), och de sista tre tonar den över i den gröna pulsen. Det är det
+första någon ser av lampan när den packas upp. Setup-nätet är öppet hela tiden,
+så ingen behöver vänta ut dansen, och sparas ett WiFi under tiden ansluter
+lampan direkt.
+
+Den spelas bara när WiFi saknas: varje gång sladden sätts i tills ett WiFi är
+sparat, och efter *Glöm WiFi*. Inte efter en krasch eller ett spänningsfall, och
+inte innan en list är vald.
+
 ### `LED_PORTAL_RETRY` — röd puls
 
 Exakt samma rytm och form som den gröna pulsen, men röd (`hue 0`). Skillnaden i

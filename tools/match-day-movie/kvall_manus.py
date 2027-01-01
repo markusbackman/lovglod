@@ -12,8 +12,6 @@ Lampan reagerar i samma stund som tv:n — som en lampa med rätt inställd
 tv-fördröjning.
 """
 
-import math
-
 FPS = 30
 LANGD_S = 57.0
 
@@ -188,21 +186,8 @@ def _vid(lst, t):
 
 # ── Lägena som Matchdag inte har ─────────────────────────────────────────────
 def lagg_till_lagen(ljusspar):
-    """Sucken vid motståndarmål och powerplayets gröna ton, efter
-    applySigh() och tintGreen() i src/leds.cpp."""
+    """Powerplayets gröna ton, efter tintGreen() i src/leds.cpp."""
     L = ljusspar.Lampa
-    SIGH_MS = 4000
-
-    def draw_suck(self, p, dt, t_in, t_len):
-        self.draw_live(p, dt, t_in, t_len)
-        a = t_in * 1000
-        if a < 400:
-            m = ljusspar.lerp(1, 0.05, a / 400)
-        elif a < SIGH_MS:
-            m = ljusspar.lerp(0.05, 1, ljusspar.smooth((a - 400) / (SIGH_MS - 400)))
-        else:
-            m = 1.0
-        self.leds = [[v * m for v in c] for c in self.leds]
 
     def draw_pp(self, p, dt, t_in, t_len):
         # Andetaget går lite fortare i powerplay (PP_SPEED_ONE 1,25).
@@ -219,5 +204,4 @@ def lagg_till_lagen(ljusspar):
             ut.append([c[j] + (g[j] - c[j]) * k for j in range(3)])
         self.leds = ut
 
-    L.draw_suck = draw_suck
     L.draw_pp = draw_pp

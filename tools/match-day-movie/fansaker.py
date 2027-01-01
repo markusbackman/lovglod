@@ -8,12 +8,11 @@ Varje funktion bygger en sak i sitt eget koordinatsystem och lägger den på
 """
 
 import math
-import random
 
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 import bas
 from bas import GRON, GRON_MORK, GRON_STICK, GULD, GULD_STICK

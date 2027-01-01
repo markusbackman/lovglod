@@ -1,6 +1,12 @@
 # Driftstatistik — Cloudflare Worker
 
-Tar emot lampornas hälsorapporter (`src/telemetry.cpp` i firmwaren) och sparar
+Tar emot rapporter från både LövGlöd och
+[Hejaklack](https://github.com/markusbackman/bjorkloven-hejaklack). Fältet
+`product` (`lovglod` eller `hejaklack`) skiljer dem åt; en rapport utan fältet
+kommer från en LövGlöd. Sidan märker varje enhet med sin produkt, och versioner
+jämförs bara inom samma produkt, också i veckobrevet.
+
+Tar emot lampornas hälsorapporter (`telemetry.cpp` i lovglod-core) och sparar
 dem i en D1-databas. Worker:n läser aldrig avsändarens IP-adress för
 lampornas rapporter och sparar den aldrig. Bara inloggningen och Bearer-anrop
 till admin-vägarna läser den, som nyckel när gissningar på `ADMIN_TOKEN` bromsas.
@@ -25,8 +31,8 @@ Firmwaren pekar redan på projektets Worker:
 ```
 
 Har du driftsatt en egen, byt värdnamnet där eller sätt det som byggflagga,
-`-DTELEMETRY_HOST='"lovglod-telemetri.<konto>.workers.dev"'`. `TELEMETRY_URL`
-byggs av värdnamnet och kan också sättas för sig; båda har `#ifndef`-skydd.
+`-DTELEMETRY_HOST='"lovglod-telemetri.<konto>.workers.dev"'`. Firmwaren
+skickar till `/v1/rapport` på den värden.
 
 På en befintlig installation: kör `schema.sql` mot D1 igen innan du
 driftsätter Worker-versionen med avbrottslogg. Det lägger till saknade tabeller

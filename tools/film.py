@@ -48,7 +48,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-# Måste stämma med SHL_TEAM_CODE i include/config.h.
+# Måste stämma med SHL_TEAM_CODE i shl_config.h i lovglod-core.
 TEAM_CODE = "IFB"
 OPPONENT = "LHF"
 

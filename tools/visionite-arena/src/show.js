@@ -223,7 +223,6 @@ export async function startShow(world) {
     goal(home) {
       if (home) { this.cheerH = 1.25; this.show = 9.5; this.lamp[1] = 6; world.rink.sargLed.show(4); world.arena.ribbon.show(1); this.ledHold = 9.5; sound.horn(); sound.roar(1); }
       else { this.cheerA = 1.25; this.lamp[0] = 4; world.rink.sargLed.show(5); world.arena.ribbon.show(2); this.ledHold = 6; sound.roar(0.35); }
-      this.banner = home ? 'MÅÅÅL!' : 'MÅL'; this.bannerT = home ? 9 : 5;
     },
     ooh(v, home) { if (home) this.cheerH = Math.max(this.cheerH, v); else this.cheerA = Math.max(this.cheerA, v); sound.swell(v); },
     update(t, dt) {
@@ -256,10 +255,6 @@ export async function startShow(world) {
       world.rink.sargLedMat.color.setScalar(0.92 + this.dim * 0.5); world.arena.ribbonMat.color.setScalar(1.0 - this.dim * 0.25);
       pools.forEach((m, i) => { m.material.opacity = this.dim * 0.55; const a = t * (0.5 + i * 0.07) + i * 2.1; m.position.x = Math.sin(a) * 22 * Math.cos(i * 1.3 + t * 0.2); m.position.z = Math.cos(a * 1.3 + i) * 10.5; });
       beams.forEach((m, i) => { m.material.opacity = this.dim * 0.04; m.visible = this.dim > 0.01; m.rotation.x = Math.sin(t * 1.1 + i * 1.7) * 0.75; m.rotation.z = Math.cos(t * 0.9 + i * 2.3) * 0.75; });
-      // mediaskärmen
-      this.bannerT = Math.max(0, (this.bannerT || 0) - dt);
-      const sc = game.scorer;
-      world.arena.screen.draw({ home: game.score[0], away: game.score[1], clock: fmt(game.clock), period: game.period, shotsH: game.shots[0], shotsA: game.shots[1], banner: this.bannerT > 0 ? this.banner : '', sub: this.bannerT > 0 && sc ? `${sc.number} ${sc.name}` : '' });
     },
   };
 

@@ -11,7 +11,7 @@ mapp om inget annat anges. Första raden beskriver matchen:
 
     {"match": "n9m6y5xe6d", "home": "IFB", "away": "FBK", "us": "home", ...}
 
-Därefter en rad per ram som bär något firmwaren läser (src/shl.cpp):
+Därefter en rad per ram som bär något firmwaren läser (shl.cpp i lovglod-core):
 
     {"t": "2026-09-26T15:20:56.828", "src": "sse1", "id": "1234",
      "score": [0, 1],                          findScorePair() på hela ramen
