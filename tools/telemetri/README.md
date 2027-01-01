@@ -1,5 +1,11 @@
 # Driftstatistik — Cloudflare Worker
 
+Tar emot rapporter från både LövGlöd och
+[Hejaklack](https://github.com/markusbackman/bjorkloven-hejaklack). Fältet
+`product` (`lovglod` eller `hejaklack`) skiljer dem åt; en rapport utan fältet
+kommer från en LövGlöd. Sidan märker varje enhet med sin produkt, och versioner
+jämförs bara inom samma produkt, också i veckobrevet.
+
 Tar emot lampornas hälsorapporter (`src/telemetry.cpp` i firmwaren) och sparar
 dem i en D1-databas. Worker:n läser aldrig avsändarens IP-adress för
 lampornas rapporter och sparar den aldrig. Bara inloggningen och Bearer-anrop
