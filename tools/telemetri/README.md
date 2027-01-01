@@ -1,7 +1,7 @@
 # Driftstatistik — Cloudflare Worker
 
 Tar emot rapporter från både LövGlöd och
-[Hejaklack](https://github.com/markusbackman/bjorkloven-hejaklack). Fältet
+[Hejaklack](https://github.com/markusbackman/lovglod-hejaklack). Fältet
 `product` (`lovglod` eller `hejaklack`) skiljer dem åt; en rapport utan fältet
 kommer från en LövGlöd. Sidan märker varje enhet med sin produkt, och versioner
 jämförs bara inom samma produkt, också i veckobrevet.
